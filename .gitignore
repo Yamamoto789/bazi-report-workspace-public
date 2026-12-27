@@ -1,0 +1,30 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+.streamlit/secrets.toml
+.claude/settings.local.json
+
+designs/
+tmp/
+.pytest-tmp/
+
+# Keep private inputs and generated reports out of source control.
+.env.*
+!.env.example
+.DS_Store
+/reference/
+/previous app/
+/clients/
+/reports/
+/exports/
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.docx
+*.csv
+*.sqlite*
+*.db
