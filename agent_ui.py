@@ -7,8 +7,10 @@ from zipfile import BadZipFile
 
 import streamlit as st
 
-from bazi_agent import ask
+from bazi_agent import ask, ZH
+from chart_model import CHECKS, providers
 from private_library import current, index_path
+from source_review import LABEL, review
 
 SUGGESTIONS = ("為什麼這樣取用神？", "格局有何反證？", "今年流年如何影響用神？", "綜合報告")
 
@@ -22,6 +24,10 @@ def evidence_payload(turn, passages=False):
               for b in blocks]
     data = dict(question=turn["question"],
                 evidence={f"E{i}": b for i, b in enumerate(blocks, 1)})
+    if "state" in turn:
+        data.update(pattern=turn["state"]["pattern"], tier=turn["state"]["tier"])
+        if "period" not in turn["tools"]:
+            data["primary"] = ZH.get(turn["state"]["primary"])
     if passages:
         data["passages"] = {f"B{i}": row["excerpt"] for i, row in enumerate(turn["citations"][:4],1)}
     return data
@@ -34,10 +40,14 @@ def consult(chart, question, past, library=None, book=None):
     today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
     result = ask(chart, question, past, search=search if library else None, today=today)
     if library:
+        checks, rejected = review(chart, result, library, book)
+        result["review"] = checks
+        result["citations"] = [r for r in result["citations"] if r["id"] not in rejected]
+        if rejected:
+            result["answer"] = result["answer"].split("【來源】")[0].rstrip() + (
+                "\n\n【來源】\n部分來源無法與轉錄檔核對，已排除。請重建索引。")
         for row in result["citations"]:
             doc = library.by_id[row["id"]]
-            if row["excerpt"] not in doc["text"]:
-                raise ValueError("Unverified passage")
             row.update(edition=doc["edition"], end=doc["end"])
     return result
 
@@ -48,12 +58,27 @@ def _reset():
             del st.session_state[k]
 
 
-def _model_panel(turn, provider, tr):
-    if not provider.available:
+def explain_and_check(provider, payload, chart, turn):
+    reply = provider.explain(payload)
+    reply["provider"] = getattr(provider, "executed_model", None) or provider.name
+    reply["results"] = []
+    for name in reply.get("checks", []):
+        check = ask(chart, CHECKS[name], [turn])
+        reply["results"].append((CHECKS[name], check["answer"]))
+    return reply
+
+
+def _model_panel(turn, configured, tr, chart):
+    options = providers(configured)
+    if not options:
         st.caption(tr("未設定模型，問答與查書仍在本機運作。", "Offline tools work without a model."))
         return
     with st.expander(tr("選用 AI 解釋 · 先確認送出內容", "Optional AI explanation · Preview first")):
+        choice = st.selectbox(tr("解讀模型", "Model"), list(options), key="qa_model")
+        provider = options[choice]
         st.text(f"{provider.base_url} · {provider.model}")
+        st.caption(tr("模型可選最多兩項命盤工具，本機另算並列出結果。模型輸出不會改寫命盤或報告。",
+                      "The model may request two local checks. It cannot edit the chart or report."))
         st.warning(tr("問題和四柱可能識別個人。只送出下方本輪內容，請先確認有權傳送。",
                       "Question and pillars may identify someone. Review this turn before sending."))
         include = provider.loopback and turn["citations"] and st.checkbox(
@@ -64,12 +89,20 @@ def _model_panel(turn, provider, tr):
         if st.button(tr("確認並送出這一輪", "Confirm and send this turn"), key="qa_send"):
             turn.pop("model", None)
             try:
-                turn["model"] = provider.explain(payload)
-            except (RuntimeError, ValueError, TypeError):
+                turn["model"] = explain_and_check(provider, payload, chart, turn)
+            except RuntimeError:
+                st.warning(tr("未能連接模型，請確認登入、端點或用量限制。已保留本機結果。",
+                              "Model unavailable. Check login, endpoint or usage limits."))
+            except (ValueError, TypeError, RecursionError):
                 st.warning(tr("模型回覆無法驗證，保留本機結果。", "Unverified reply discarded."))
     if reply := turn.get("model"):
         st.caption(tr("AI 解釋，需人工覆核。依據編號 ", "AI draft for review. Evidence ") + " · ".join(reply["refs"]))
+        st.text(reply["provider"])
         st.text(reply["explanation"])
+        for label, answer in reply["results"]:
+            st.caption(tr("模型選擇，本機重新核對", "Model-selected local check"))
+            st.text(label)
+            st.text(answer)
 
 
 def agent_panel(chart, identity, provider, tr):
@@ -135,12 +168,27 @@ def agent_panel(chart, identity, provider, tr):
             st.text(turn["question"])
             st.caption(" · ".join(turn["topics"]))
             st.text(turn["answer"])
+            if turn.get("review"):
+                _review_panel(turn["review"], tr)
             if turn["citations"]:
                 st.caption(tr("候選原文 · 行號依本機轉錄檔，相關段落不等於命盤結論。", "Candidate texts, with transcription lines."))
             for n,row in enumerate(turn["citations"], 1):
                 _show_passage(row, f"B{n} ")
             if i == 0:
-                _model_panel(turn, provider, tr)
+                _model_panel(turn, provider, tr, chart)
+
+
+def _review_panel(checks, tr):
+    st.markdown(tr("**古籍一致性核對**", "**Source comparison**"))
+    st.caption(tr("只核對可辨認的完整句。通則與個案分開，日干月支相似不足以證明個案。請對照原文覆核。",
+                  "Recognized statements only. A shared day stem and month cannot verify an individual chart."))
+    for check in checks:
+        label = LABEL[check["status"]]
+        st.text(f"{check['scope']} · {check['claim']}  ·  {label}")
+        for hit in check["evidence"]:
+            st.text(f"{LABEL[hit['status']]} · 《{hit['book']}》{hit['title']} · {hit['edition']} · "
+                       f"L{hit['line']}–{hit['end']} · {hit['id']}")
+            st.text(hit["quote"])
 
 
 def _show_passage(row, prefix=""):

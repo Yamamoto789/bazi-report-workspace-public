@@ -4,20 +4,31 @@ from pathlib import Path
 
 import streamlit as st
 
+from expert_ui import ledger_panel
 from review_layers import LAYERS, NAMES
 from validate_cases import compare_yongshen, unique_keys
 
 REVIEW_FORM = Path(__file__).with_name("docs") / "yongshen-review.html"
 
 
-def evaluate_files(files):
+def read_files(files):
     if not 1 <= len(files) <= 2:
         raise ValueError("Expected one or two review files")
-    return compare_yongshen([json.loads(f.getvalue().decode("utf-8-sig"), object_pairs_hook=unique_keys)
-                             for f in files])
+    return [json.loads(f.getvalue().decode("utf-8-sig"), object_pairs_hook=unique_keys) for f in files]
+
+
+def evaluate_files(files):
+    return compare_yongshen(read_files(files))
 
 
 def review_panel(tr):
+    sheets = _comparison(tr)
+    if st.toggle(tr("纠错纪录与重跑", "Corrections and engine reruns"), key="show_expert_ledger"):
+        ledger_panel(tr, sheets)
+
+
+def _comparison(tr):
+    """Show the comparison and return the sheets that passed validation."""
     st.caption(tr("独立合成案例，与当前客户无关。两位顾问分别离线填写后，再导入 JSON。",
                   "Synthetic cases only. Each reviewer fills a separate offline form before importing JSON."))
     st.download_button(tr("下载繁体中文盲表 · 36 例", "Download blind form · 36 cases (Traditional Chinese)"),
@@ -25,13 +36,14 @@ def review_panel(tr):
     files = st.file_uploader(tr("导入一至两份盲表结果", "Import one or two review sheets"),
                              type="json", accept_multiple_files=True, max_upload_size=1, key="blind_sheets")
     if not files:
-        return
+        return []
     try:
-        report = evaluate_files(files)
+        sheets = read_files(files)
+        report = compare_yongshen(sheets)
     except (ValueError, RecursionError) as exc:
         st.error(tr("无法比对，请检查盲表格式及覆核者编号。", "Check sheet format and reviewer IDs."))
         st.caption(str(exc))
-        return
+        return []
     cov, scores = report["coverage"], report["summary"]
     st.caption(tr("来源类型由填表人申报，未验证资历与独立性。相符数不代表准确率。",
                   "Source and independence unverified. Agreement does not measure accuracy."))
@@ -68,3 +80,4 @@ def review_panel(tr):
     st.download_button(tr("下载逐例比对报告", "Download case comparisons"),
                        json.dumps(report, ensure_ascii=False, indent=2), file_name="comparison.json",
                        mime="application/json", on_click="ignore")
+    return sheets

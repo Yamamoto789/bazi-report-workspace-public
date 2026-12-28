@@ -5,7 +5,9 @@ import pytest
 @pytest.fixture(autouse=True)
 def isolated_services(monkeypatch, tmp_path):
     monkeypatch.setenv("BAZI_LIBRARY_HOME", str(tmp_path / "library"))
+    import chart_model
     import knowledge_base
+    monkeypatch.setattr(chart_model.ClaudePrint, "available", False)
     import llm_provider
     for key in ("OPENAI_API_KEY", "OPENAI_MODEL", "OPENAI_BASE_URL"):
         monkeypatch.delenv(key, raising=False)
