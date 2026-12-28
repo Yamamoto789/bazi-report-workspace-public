@@ -2,6 +2,7 @@
 
 No books or client records are distributed with the application. When no
 local files are available, the index is empty and returns no citations.
+A missing or undecodable file only drops that book; see KnowledgeBase.skipped.
 """
 
 from __future__ import annotations
@@ -94,6 +95,22 @@ BOOKS = [
 ]
 
 
+def _read_lines(cfg: BookConfig) -> list[str]:
+    """Decode a book as UTF-8, else as GB18030 if its headings then appear.
+
+    GB18030 accepts almost any bytes, so without a recognised heading the
+    result is treated as mojibake and the book is rejected (UnicodeError).
+    """
+    raw = cfg.path.read_bytes()
+    try:
+        return raw.decode("utf-8-sig").splitlines()
+    except UnicodeDecodeError:
+        lines = raw.decode("gb18030").splitlines()
+        if not any(cfg.matcher(line.strip()) for line in lines):
+            raise
+        return lines
+
+
 @dataclass
 class Section:
     sid: str
@@ -121,6 +138,7 @@ class KnowledgeBase:
     def __init__(self, books: list[BookConfig] | None = None):
         self.sections: list[Section] = []
         self.books: list[str] = []
+        self.skipped: list[str] = []  # present but undecodable
         for cfg in (books if books is not None else BOOKS):
             try:
                 self._load_book(cfg)
@@ -128,13 +146,15 @@ class KnowledgeBase:
                     self.books.append(cfg.title)
             except OSError:
                 continue  # missing source → that book is skipped
+            except UnicodeError:
+                self.skipped.append(cfg.title)
 
     @property
     def available(self) -> bool:
         return bool(self.sections)
 
     def _load_book(self, cfg: BookConfig) -> None:
-        raw = cfg.path.read_text(encoding="utf-8").splitlines()
+        raw = _read_lines(cfg)
         count = len([s for s in self.sections if s.book == cfg.title])
         current = Section(sid=f"{cfg.sid_prefix}-000", book=cfg.title,
                           title=cfg.intro_title, start_line=1,
@@ -197,7 +217,11 @@ class KnowledgeBase:
         self.sections.extend(s for s in added if s.lines)
 
     def find(self, query: str, book: str | None = None) -> Section | None:
-        """First section whose normalized title matches; exact match wins."""
+        """Section titled exactly `query`, else the first title containing it.
+
+        A title that is merely a fragment of the query is a different section
+        and must not be cited in its place.
+        """
         q = _norm(query)
         if not q:
             return None
@@ -206,7 +230,7 @@ class KnowledgeBase:
             if q == s.title:
                 return s
         for s in pool:
-            if q in s.title or s.title in q:
+            if q in s.title:
                 return s
         return None
 
@@ -272,8 +296,11 @@ class KnowledgeBase:
         return None
 
     def passage(self, query: str, terms: tuple[str, ...] = (),
-                max_chars: int = 180, book: str | None = None) -> str | None:
+                max_chars: int = 180, book: str | None = None,
+                require_terms: bool = False) -> str | None:
         """Return one compact source sentence, optionally preferring terms.
+
+        With `require_terms`, None is returned unless a sentence contains one.
 
         Extracted PDFs contain hard line wraps, so this joins a section before
         splitting it into punctuation-bounded sentences. It is deliberately
@@ -289,6 +316,8 @@ class KnowledgeBase:
                      re.split(r"(?<=[。！？；])", compact) if part.strip()]
         preferred = [part for part in sentences
                      if terms and any(term in part for term in terms)]
+        if require_terms and not preferred:
+            return None
         chosen = (preferred or sentences)[0]
         return chosen[:max_chars] + ("……" if len(chosen) > max_chars else "")
 

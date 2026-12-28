@@ -28,3 +28,6 @@ tmp/
 *.csv
 *.sqlite*
 *.db
+bazi_report_*.html
+bazi_report_*.txt
+.coverage

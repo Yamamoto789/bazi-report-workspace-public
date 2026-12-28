@@ -1,0 +1,225 @@
+{
+  "schema": "yongshen-blind-v1",
+  "reviewer": {
+    "kind": "model",
+    "id": "model-claude-opus-5-6"
+  },
+  "cases": [
+    {
+      "pillars": "己卯 丁丑 壬申 庚子",
+      "decision": "select",
+      "primary": "fire",
+      "alternatives": [
+        "wood"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "辛巳 庚寅 己酉 戊辰",
+      "decision": "select",
+      "primary": "fire",
+      "alternatives": [
+        "earth"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "壬午 癸卯 壬午 丁未",
+      "decision": "select",
+      "primary": "metal",
+      "alternatives": [
+        "water"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "癸未 丙辰 戊午 癸亥",
+      "decision": "select",
+      "primary": "water",
+      "alternatives": [
+        "wood"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "甲申 己巳 甲午 丙寅",
+      "decision": "select",
+      "primary": "water",
+      "alternatives": [
+        "wood"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "乙酉 壬午 庚午 壬午",
+      "decision": "select",
+      "primary": "water",
+      "alternatives": [
+        "metal"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "丙戌 乙未 乙巳 乙酉",
+      "decision": "select",
+      "primary": "water",
+      "alternatives": [
+        "wood"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "丁亥 戊申 辛巳 己丑",
+      "decision": "select",
+      "primary": "water",
+      "alternatives": [
+        "wood"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "戊子 辛酉 戊午 丙辰",
+      "decision": "select",
+      "primary": "fire",
+      "alternatives": [
+        "water"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "己丑 甲戌 癸巳 庚申",
+      "decision": "select",
+      "primary": "metal",
+      "alternatives": [
+        "water"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "庚寅 丁亥 己巳 乙亥",
+      "decision": "select",
+      "primary": "fire",
+      "alternatives": [
+        "earth"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "辛卯 庚子 甲辰 丁卯",
+      "decision": "select",
+      "primary": "fire",
+      "alternatives": [
+        "earth"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "辛卯 辛丑 乙亥 壬午",
+      "decision": "select",
+      "primary": "fire",
+      "alternatives": [
+        "earth"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "癸巳 甲寅 壬子 庚戌",
+      "decision": "select",
+      "primary": "fire",
+      "alternatives": [
+        "earth"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "甲午 丁卯 乙酉 丁丑",
+      "decision": "select",
+      "primary": "water",
+      "alternatives": [
+        "wood"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "乙未 庚辰 辛酉 癸巳",
+      "decision": "select",
+      "primary": "water",
+      "alternatives": [
+        "wood"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "丙申 癸巳 丁酉 戊申",
+      "decision": "select",
+      "primary": "wood",
+      "alternatives": [
+        "fire"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "丁酉 丙午 癸酉 甲子",
+      "decision": "select",
+      "primary": "metal",
+      "alternatives": [
+        "water"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "戊戌 己未 戊申 乙卯",
+      "decision": "select",
+      "primary": "wood",
+      "alternatives": [
+        "water"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "己亥 壬申 甲申 辛未",
+      "decision": "select",
+      "primary": "water",
+      "alternatives": [
+        "wood"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "庚子 乙酉 辛酉 戊戌",
+      "decision": "select",
+      "primary": "water",
+      "alternatives": [
+        "wood"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "辛丑 戊戌 丙申 庚寅",
+      "decision": "select",
+      "primary": "wood",
+      "alternatives": [
+        "fire"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "壬寅 辛亥 壬申 乙巳",
+      "decision": "select",
+      "primary": "fire",
+      "alternatives": [
+        "earth"
+      ],
+      "reasons": []
+    },
+    {
+      "pillars": "癸卯 甲子 丁未 己酉",
+      "decision": "select",
+      "primary": "wood",
+      "alternatives": [
+        "fire"
+      ],
+      "reasons": []
+    }
+  ]
+}

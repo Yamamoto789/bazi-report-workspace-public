@@ -3,21 +3,29 @@
 from __future__ import annotations
 
 import datetime as dt
-import hashlib
+import uuid
 import html
-import re
+from urllib.parse import urlsplit
+
+import ai_edit
 
 import streamlit as st
 
 from bazi_engine import (TEN_GOD_EN, branch_relations, calculate_bazi,
-                         derive_column, liu_ri, liu_yue, stem_relations)
+                         current_luck_index, flow_year, local_time_status, derive_column, stem_relations)
 from knowledge_base import get_kb
-from llm_provider import TASK_CODES, load_provider
-from pdf_export import PDF_AVAILABLE, draft_to_pdf
+from llm_provider import TASK_CODES, load_provider, user_prompt
+from pdf_export import draft_to_pdf
 from report_renderer import draft_to_html_document, draft_to_html_fragment
-from rule_engine import (CLASSICAL_MODES, analyze, classical_risk_section,
-                         dayun_details, findings_table, render_sections,
-                         source_appendix, source_details, strip_rule_ids)
+from rule_engine import CLASSICAL_MODES, analyze, findings_table
+from bazi_core import core_sections
+from bazi_period import analyze_period, period_lines, period_on
+from bazi_transform import transform_lines
+from bazi_decision import summary as decision_summary
+from cycle_periods import months_in_cycle, days_in_cycle
+from report_builder import (APP_TITLE, AUDIENCES, ELEMENTS, ELEMENT_ORDER, build_drafts,
+                            effective_classical_mode, verify_report, FOCUS_QUESTIONS, focus_reading)
+import report_workflow as workflow
 
 try:
     import zoneinfo
@@ -32,7 +40,6 @@ except Exception:  # pragma: no cover — minimal fallback if tzdata is missing
         "America/Los_Angeles", "America/Vancouver", "America/Toronto", "UTC",
     ]
 
-APP_TITLE = "Bazi Report Workspace"
 DEFAULT_TZ = "Asia/Shanghai"
 
 
@@ -53,11 +60,11 @@ STR = {
         "brand_html": '<span class="zh">八字</span>报告工作台',
         "subtitle": "执业者版 · 内容可追溯与安全交付",
         "client_info_header": "客户信息",
-        "client_info_caption": "信息仅保存在当前浏览器会话中。",
+        "client_info_caption": "本次会话临时保存，刷新可能丢失。仅点击并授权 AI 时外送预览内容。",
         "name_label": "客户姓名 *",
         "name_placeholder": "例:陈伟 / Chen Wei",
         "sex_label": "性别(排盘约定)",
-        "sex_help": "用于第二阶段确定大运顺逆。",
+        "sex_help": "用于确定大运顺逆。",
         "sex_male": "男",
         "sex_female": "女",
         "birth_date_label": "出生日期",
@@ -67,7 +74,7 @@ STR = {
         "birthplace_label": "出生地",
         "birthplace_placeholder": "城市, 国家——例:广州, 中国",
         "tz_label": "时区",
-        "tz_help": "用于第二阶段的真太阳时与节气分界计算。",
+        "tz_help": "按出生地钟表时间输入。交节按固定 UTC+8 比较。",
         "report_draft_header": "报告草稿",
         "report_lang_label": "报告语言",
         "audience_label": "受众",
@@ -97,7 +104,7 @@ STR = {
         "tab_editor": "📝 报告编辑器",
         "tab_export": "🗂️ 版本与导出",
         "empty_client_info": "请在左侧边栏输入客户信息。手机上可点击左上角 » 箭头展开侧栏。",
-        "planned_caption": "后续计划:流月流日流时、真太阳时(需出生地经度)。",
+        "planned_caption": "流月及流日按 UTC+8 显示。换日时刻与经度校正见侧栏排盘设置。",
         "nayin_label": "纳音",
         "void_short": "空",
         "hour_unknown_card": "时辰未知<br>时柱从缺",
@@ -112,7 +119,7 @@ STR = {
         "sec_chart": "四柱命盘", "sec_chart_meta": "旬空以各柱本旬计",
         "sec_wuxing": "五行气象",
         "daymark": "命主 · 元",
-        "subj_dm": "日主", "subj_truesolar": "真太阳时", "subj_term": "出生节气",
+        "subj_dm": "日主", "subj_local": "当地钟表时间", "subj_term": "出生节气",
         "subj_place": "出生地", "subj_after": "后 {d} 天 {h} 时",
         "polarity_yang": "阳", "polarity_yin": "阴",
         "row_tengod": "主星", "row_stem": "天干", "row_branch": "地支",
@@ -128,21 +135,20 @@ STR = {
         "rel_luck_stem": "运势 · 天干", "rel_luck_branch": "运势 · 地支",
         "rel_none": "无",
         "stage_note": "地势=日主在各支的十二长生;自坐=柱干在本支的十二长生;"
-                      "空亡按各柱自身旬空。",
+                      "空亡行按各柱自身旬空，支旁标记按命主日柱旬空。",
         "shensha_note": "神煞为精选古法子集(天乙/天德/月德/文昌/禄神/羊刃/将星/华盖/"
                         "驿马/桃花/孤辰/寡宿),口径见引擎文档。",
         "prosperity_label": "旺相休囚死(按月令)",
         "dayun_hint": "点选一步大运下方展开流年;选中即作为柱卡并入上方四柱,再点一次取消。",
         "liunian_hint": "点选流年查看流月;选中即作为柱卡并入上方四柱。",
         "engine_caption": "确定性排盘 · {engine} · {backend} · 年/月柱按节气瞬时(换算东八区 {bj})划分,"
-                          "日/时柱按出生地当地时间;不使用 LLM。",
-        "approx_note": "时辰未知:年/月柱按正午 12:00 估算(极近节气分界时可能有偏差),时柱从缺。",
+                          "日/时柱按所选口径计算。",
         "chart_error": "排盘失败:{err}",
         "card_client": "客户", "card_sex": "性别", "card_born": "出生",
         "card_birthplace": "出生地", "card_tz": "时区", "card_report_lang": "报告语言",
         "time_unknown_short": "未知",
         "editor_empty": "尚无草稿。请在侧栏填写客户信息、选择报告语言,然后点击**生成客户报告**。",
-        "meta_caption": "语言:**{lang}** · 生成:{at} · 来源:本地模板(未使用 AI)",
+        "meta_caption": "语言:**{lang}** · 生成:{at}",
         "editor_label": "报告草稿(可编辑)",
         "preview_label": "成品预览",
         "source_editor_label": "编辑报告文字",
@@ -186,7 +192,7 @@ STR = {
         "dl_html": "⬇️ 精美网页 (.html)", "dl_txt": "⬇️ 纯文本 (.txt)",
         "pdf_btn": "📄 PDF(待审批)",
         "pdf_help": "PDF 导出将在报告审批通过后可用。",
-        "footer": "工作流:客户信息 → 确定性排盘(第二阶段)→ 本地规则草稿(第三阶段)→ "
+        "footer": "工作流:客户信息 → 确定性排盘→ 本地规则草稿→ "
                   "执业者编辑与审批 → 导出。最终报告由执业者负责;系统不会自动外发任何内容。",
         "toast_generated": "草稿已生成({lang})——请打开“报告编辑器”标签页。",
         "toast_approved": "报告已审批——导出已解锁。",
@@ -200,11 +206,11 @@ STR = {
         "brand_html": f'<span class="zh">八字</span>{APP_TITLE}',
         "subtitle": "Practitioner Edition · traceable, safe delivery",
         "client_info_header": "Client Information",
-        "client_info_caption": "Details stay in this browser session only.",
+        "client_info_caption": "Session only. Refresh may clear data. AI sends the reviewed content on request.",
         "name_label": "Client name *",
         "name_placeholder": "e.g. Chen Wei / 陈伟",
         "sex_label": "Sex (chart convention)",
-        "sex_help": "Determines the luck-cycle direction in Phase 2.",
+        "sex_help": "Determines the luck-cycle direction.",
         "sex_male": "Male",
         "sex_female": "Female",
         "birth_date_label": "Birth date",
@@ -214,7 +220,7 @@ STR = {
         "birthplace_label": "Birthplace",
         "birthplace_placeholder": "City, Country — e.g. Guangzhou, China",
         "tz_label": "Time zone",
-        "tz_help": "Used for true-solar-time and solar-term boundaries in Phase 2.",
+        "tz_help": "Enter local civil time. Solar terms use fixed UTC+8.",
         "report_draft_header": "Report Draft",
         "report_lang_label": "Report language",
         "audience_label": "Audience",
@@ -248,8 +254,7 @@ STR = {
         "tab_export": "🗂️ Versions & Export",
         "empty_client_info": "Enter the client's details in the left sidebar to begin. "
                              "On a phone, open the sidebar with the » arrow at the top left.",
-        "planned_caption": "Coming next: monthly/daily/hourly cycles and true solar "
-                           "time (needs birthplace longitude).",
+        "planned_caption": "Months and days use UTC+8. See chart settings for birth clock options.",
         "nayin_label": "Na Yin",
         "void_short": "Void",
         "hour_unknown_card": "Birth time unknown<br>hour pillar omitted",
@@ -264,7 +269,7 @@ STR = {
         "sec_chart": "Four Pillars 四柱", "sec_chart_meta": "void by each pillar's own decade",
         "sec_wuxing": "Five Elements 五行",
         "daymark": "Day Master",
-        "subj_dm": "Day master", "subj_truesolar": "True solar time",
+        "subj_dm": "Day master", "subj_local": "Local civil time",
         "subj_term": "Birth term", "subj_place": "Birthplace",
         "subj_after": "+{d}d {h}h", "polarity_yang": "yang", "polarity_yin": "yin",
         "row_tengod": "Ten God 主星", "row_stem": "Stem 天干",
@@ -285,7 +290,7 @@ STR = {
         "rel_none": "none",
         "stage_note": "Stage 地势 = day master's growth stage on each branch; "
                       "Self 自坐 = each pillar stem's stage on its own branch; "
-                      "Void 空亡 uses each pillar's own decade.",
+                      "Void pairs use each pillar’s decade. Branch badges use the natal day’s void pair.",
         "shensha_note": "Stars 神煞 are a curated classical subset (天乙/天德/月德/"
                         "文昌/禄神/羊刃/将星/华盖/驿马/桃花/孤辰/寡宿); see the "
                         "engine docs for conventions.",
@@ -296,10 +301,7 @@ STR = {
                         "pillars above as a card.",
         "engine_caption": "Deterministic chart · {engine} · {backend} · year/month pillars cut "
                           "at exact solar-term instants (converted to UTC+8: {bj}); day/hour "
-                          "pillars follow the birthplace local clock; no LLM involved.",
-        "approx_note": "Birth time unknown: year/month pillars estimated at 12:00 noon (may "
-                       "shift if the birth was very close to a solar-term boundary); the hour "
-                       "pillar is omitted.",
+                          "pillars use the selected birth clock.",
         "chart_error": "Chart calculation failed: {err}",
         "card_client": "Client", "card_sex": "Sex", "card_born": "Born",
         "card_birthplace": "Birthplace", "card_tz": "Time zone",
@@ -307,7 +309,7 @@ STR = {
         "time_unknown_short": "Unknown",
         "editor_empty": "No draft yet. Fill in the client details in the sidebar, choose a "
                         "report language, then click **Generate Client Report**.",
-        "meta_caption": "Language: **{lang}** · Generated: {at} · Source: local templates (no LLM)",
+        "meta_caption": "Language: **{lang}** · Generated: {at}",
         "editor_label": "Report draft (editable)",
         "preview_label": "Designed preview",
         "source_editor_label": "Edit report text",
@@ -359,8 +361,8 @@ STR = {
         "dl_html": "⬇️ Designed webpage (.html)", "dl_txt": "⬇️ Plain text (.txt)",
         "pdf_btn": "📄 PDF (pending approval)",
         "pdf_help": "PDF export unlocks after the report is approved.",
-        "footer": "Workflow: client details → deterministic chart (Phase 2) → local "
-                  "rule-based draft (Phase 3) → practitioner edit & approval → export. The "
+        "footer": "Workflow: client details → deterministic chart → local "
+                  "rule-based draft → practitioner edit & approval → export. The "
                   "practitioner owns the final report; nothing is sent anywhere automatically.",
         "toast_generated": "Draft generated in {lang}. Open the Report Editor tab.",
         "toast_approved": "Report approved — exports unlocked.",
@@ -381,16 +383,8 @@ def _t() -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Five-element reference data + static sample chart (replaced in Phase 2)
+# Five-element reference data
 # ---------------------------------------------------------------------------
-
-ELEMENTS = {
-    "wood":  {"zh": "木", "en": "Wood",  "css": "var(--el-wood)"},
-    "fire":  {"zh": "火", "en": "Fire",  "css": "var(--el-fire)"},
-    "earth": {"zh": "土", "en": "Earth", "css": "var(--el-earth)"},
-    "metal": {"zh": "金", "en": "Metal", "css": "var(--el-metal)"},
-    "water": {"zh": "水", "en": "Water", "css": "var(--el-water)"},
-}
 
 STEMS = {
     "甲": ("Jiǎ", "wood"), "乙": ("Yǐ", "wood"),
@@ -410,16 +404,6 @@ BRANCHES = {
 PILLAR_ROLES = {"year": ("Year", "年柱"), "month": ("Month", "月柱"),
                 "day": ("Day", "日柱"), "hour": ("Hour", "时柱")}
 
-ELEMENT_ORDER = ["wood", "fire", "earth", "metal", "water"]
-
-
-STAGE_EN = {
-    "长生": "Growth", "沐浴": "Bath", "冠带": "Capping", "临官": "Establish",
-    "帝旺": "Peak", "衰": "Decline", "病": "Illness", "死": "Death",
-    "墓": "Tomb", "绝": "Severing", "胎": "Conception", "养": "Nurture",
-}
-
-
 def tg_label(ten_god_zh: str) -> str:
     """Bilingual Ten God label, e.g. '比肩 · Friend'."""
     return f"{ten_god_zh} · {TEN_GOD_EN.get(ten_god_zh, ten_god_zh)}"
@@ -428,303 +412,21 @@ def tg_label(ten_god_zh: str) -> str:
 def compute_chart(client: dict) -> tuple[dict | None, str | None]:
     """Run the deterministic engine for the current sidebar inputs."""
     try:
-        return calculate_bazi(
+        key = (client["birth_date"], client["birth_time"], client["time_unknown"],
+               client["tz"], client["gender"], client["fold"], client["sect"], client["longitude"])
+        cache = st.session_state.get("chart_cache")
+        if cache and cache[0] == key:
+            return cache[1], None
+        chart = calculate_bazi(
             client["birth_date"],
             None if client["time_unknown"] else client["birth_time"],
             client["tz"],
-            client["gender"],
-        ), None
+            client["gender"], sect=client["sect"], fold=client["fold"], longitude=client["longitude"],
+        )
+        st.session_state.chart_cache = (key, chart)
+        return chart, None
     except Exception as exc:  # surfaced in the UI; engine is deterministic
         return None, str(exc)
-
-
-# ---------------------------------------------------------------------------
-# Local draft templates (deterministic, bilingual — refined in Phase 3/4)
-# ---------------------------------------------------------------------------
-
-def _birth_time_text(client: dict, lang: str) -> str:
-    if client["time_unknown"]:
-        return ("时辰未知(时柱将从缺)" if lang == "中文"
-                else "time unknown (hour pillar omitted)")
-    return client["birth_time"].strftime("%H:%M")
-
-
-def _chart_block(chart: dict | None, lang: str) -> str:
-    """Deterministic chart summary lines for the report overview section."""
-    zh = lang == "中文"
-    if chart is None:
-        return "(排盘暂不可用,请检查出生信息。)" if zh else \
-            "(Chart unavailable — please check the birth details.)"
-    p = chart["pillars"]
-    dm = chart["day_master"]
-    counts = chart["element_counts"]
-    luck = chart["luck"]
-    e_zh = {k: ELEMENTS[k]["zh"] for k in ELEMENT_ORDER}
-    e_en = {k: ELEMENTS[k]["en"] for k in ELEMENT_ORDER}
-    dy4 = luck["da_yun"][:4]
-
-    if zh:
-        hour_s = p["hour"]["ganzhi"] if p["hour"] else "(时柱从缺)"
-        dist = " ".join(f"{e_zh[k]}{counts[k]}" for k in ELEMENT_ORDER)
-        dy_s = "、".join(f"{d['ganzhi']}({d['start_age']}岁)" for d in dy4)
-        pol = "阳" if dm["polarity"] == "yang" else "阴"
-        lines = [
-            f"- 四柱:{p['year']['ganzhi']} {p['month']['ganzhi']} "
-            f"{p['day']['ganzhi']} {hour_s}",
-            f"- 日主:{dm['stem']}({pol}{e_zh[dm['element']]});"
-            f"旬空(日柱):{''.join(chart['day_void_branches'])}",
-            f"- 纳音:年 {p['year']['na_yin']} · 月 {p['month']['na_yin']} · "
-            f"日 {p['day']['na_yin']}"
-            + (f" · 时 {p['hour']['na_yin']}" if p["hour"] else ""),
-            f"- 五行分布(不含藏干):{dist}",
-            f"- 大运:{'顺行' if luck['direction'] == 'forward' else '逆行'},"
-            f"{luck['start_solar_date']} 起运;前四步:{dy_s}",
-            f"- 排盘口径:出生地当地时间 {chart['meta']['local_time']}"
-            f"({chart['meta']['tz']});年/月柱按节气瞬时划分"
-            f"(东八区 {chart['meta']['beijing_time']})。",
-        ]
-        if chart["meta"]["approximate_time"]:
-            lines.append("- 注:时辰未知,年/月柱按正午 12:00 估算,时柱从缺。")
-        return "\n".join(lines)
-
-    hour_s = p["hour"]["ganzhi"] if p["hour"] else "(hour pillar omitted)"
-    dist = ", ".join(f"{e_en[k]} {counts[k]}" for k in ELEMENT_ORDER)
-    dy_s = ", ".join(f"{d['ganzhi']} (age {d['start_age']})" for d in dy4)
-    lines = [
-        f"- Four Pillars: {p['year']['ganzhi']} {p['month']['ganzhi']} "
-        f"{p['day']['ganzhi']} {hour_s}",
-        f"- Day master: {dm['stem']} ({dm['polarity']} {e_en[dm['element']]}); "
-        f"void branches (day decade): {''.join(chart['day_void_branches'])}",
-        f"- Na Yin: year {p['year']['na_yin']} · month {p['month']['na_yin']} · "
-        f"day {p['day']['na_yin']}"
-        + (f" · hour {p['hour']['na_yin']}" if p["hour"] else ""),
-        f"- Element distribution (hidden stems excluded): {dist}",
-        f"- Luck cycles: {luck['direction']}, starting {luck['start_solar_date']}; "
-        f"first four: {dy_s}",
-        f"- Basis: birthplace local time {chart['meta']['local_time']} "
-        f"({chart['meta']['tz']}); year/month pillars cut at exact solar-term "
-        f"instants (UTC+8 {chart['meta']['beijing_time']}).",
-    ]
-    if chart["meta"]["approximate_time"]:
-        lines.append("- Note: birth time unknown — year/month pillars estimated "
-                     "at 12:00 noon; hour pillar omitted.")
-    return "\n".join(lines)
-
-
-REPORT_SECTION_TITLES = {
-    "overview": ("命盘总览", "Chart Overview"),
-    "key_points": ("核心要点", "Key Points"),
-    "personality": ("个人性格", "Personality"),
-    "wealth": ("财富", "Wealth"),
-    "marriage": ("婚姻", "Marriage"),
-    "family_origin": ("原生家庭", "Family of Origin"),
-    "career": ("事业发展", "Career Development"),
-    "children": ("后代发展", "Children & Legacy"),
-    "guidance": ("实用建议", "Practical Guidance"),
-    "dayun": ("大运详解", "Luck Cycle Details"),
-    "classical": ("古籍峻烈白话解读", "Plain-Language Classical Risks"),
-    "disclaimer": ("免责声明", "Disclaimer"),
-}
-
-_ZH_NUMS = ("一", "二", "三", "四", "五", "六", "七", "八", "九", "十", "十一", "十二")
-
-_DISCLAIMER_ZH = ("本报告基于中国传统四柱八字体系,仅供文化参考与个人反思之用,"
-                  "不构成医疗、法律、财务或心理建议,亦不对健康、寿命或任何具体"
-                  "未来事件作出确定性断言。请将其作为决策时的参考视角之一。")
-_DISCLAIMER_EN = ("This report is based on the traditional Chinese Four Pillars "
-                  "of Destiny (Bazi) framework and is provided for cultural "
-                  "reference and personal reflection only. It is not medical, "
-                  "legal, financial or psychological advice, and it makes no "
-                  "deterministic claims about health, lifespan or specific "
-                  "future events. Please treat it as one perspective among many "
-                  "when making decisions.")
-
-AUDIENCES = ("internal", "client")
-DEPTHS = ("detailed",)
-
-
-def effective_classical_mode(audience: str, mode: str) -> str:
-    """Client delivery is always protected by the guarded reading mode."""
-    if audience == "client":
-        return "guarded"
-    return mode if mode in CLASSICAL_MODES else "guarded"
-
-
-def build_draft(client: dict, lang: str, generated_at: str,
-                chart: dict | None = None, audience: str = "internal",
-                depth: str = "detailed",
-                classical_mode: str = "guarded") -> str:
-    """Assemble one full report for an audience × classical-risk profile.
-
-    audience: "internal" keeps rule IDs, the review note and the source
-              appendix; "client" strips rule IDs, drops the appendix and
-              opens with a warm greeting instead.
-    depth is retained as a backwards-compatible argument but all generated
-    reports now use the complete detailed structure.
-    classical_mode: "guarded" softens harsh source wording;
-                    "unfiltered" is an internal historical-context mode.
-
-    All content is deterministic local rendering — no LLM.
-    """
-    zh = lang == "中文"
-    depth = "detailed"
-    if classical_mode not in CLASSICAL_MODES:
-        raise ValueError(f"unknown classical mode: {classical_mode}")
-    classical_mode = effective_classical_mode(audience, classical_mode)
-    name = client["name"].strip()
-    place = client["birthplace"].strip() or ("未填写" if zh else "not provided")
-    date_s = client["birth_date"].strftime("%Y-%m-%d")
-    time_s = _birth_time_text(client, lang)
-    tz = client["tz"]
-
-    findings = analyze(chart) if chart else []
-    if chart:
-        secs = render_sections(findings, lang)
-    else:
-        pending = ("(排盘不可用,本节待补。)" if zh
-                   else "(Chart unavailable — section pending.)")
-        secs = {k: pending for k in
-                ("personality", "wealth", "marriage", "family_origin",
-                 "career", "children", "guidance")}
-
-    dm = next((f for f in findings if f["rule_id"] == "R-DM-01"), None)
-    if dm is None:
-        dm_line = ""
-    elif zh:
-        label = {"day_master_strong": "身强", "day_master_weak": "身弱",
-                 "day_master_balanced": "中和"}[dm["code"]]
-        ref = "(R-DM-01,分析详见后文)" if audience == "internal" else ""
-        dm_line = f"- 日主强弱(简判):{label}{ref}"
-    else:
-        label = {"day_master_strong": "strong", "day_master_weak": "light",
-                 "day_master_balanced": "balanced"}[dm["code"]]
-        ref = (" (R-DM-01; details in the sections below)"
-               if audience == "internal" else "")
-        dm_line = f"- Day-master assessment (simplified): {label}{ref}"
-
-    # --- header: title, meta, internal warning or client greeting ----------
-    parts = []
-    if zh:
-        sex = "男" if client["gender"] == "Male" else "女"
-        meta = [f"# 八字命理咨询报告 — {name}", "",
-                f"**客户:** {name}({sex})",
-                f"**出生:** {date_s} {time_s}",
-                f"**出生地 / 时区:** {place} · {tz}",
-                "**报告语言:** 中文",
-                f"**古籍阅读模式:** {'限制器版' if classical_mode == 'guarded' else '历史语境版(内部)'}"]
-        if audience == "internal":
-            meta.append(f"**草稿生成:** {generated_at} · 本地模板引擎(确定性生成,未使用 AI)")
-            if client.get("fact_notes", "").strip():
-                meta.append(f"**事实互证备注:** {client['fact_notes'].strip()}")
-            if client.get("review_notes", "").strip():
-                meta.append(f"**执业者审核备注:** {client['review_notes'].strip()}")
-            meta += ["", "> 执业者内部草稿——请审阅并编辑后再交付客户,切勿直接发送。"]
-        else:
-            meta.append(f"**编制日期:** {generated_at[:10]}")
-            meta += ["", f"{name} 您好:", "",
-                     "这份报告以传统四柱八字体系为框架,依据您提供的出生信息整理而成。"
-                     "请以从容的心态阅读——取其有益,存乎一心。"]
-        parts.append("\n".join(meta))
-    else:
-        sex = "male" if client["gender"] == "Male" else "female"
-        meta = [f"# Bazi Consultation Report — {name}", "",
-                f"**Client:** {name} ({sex})",
-                f"**Born:** {date_s}, {time_s}",
-                f"**Birthplace / time zone:** {place} · {tz}",
-                "**Report language:** English",
-                f"**Classical reading mode:** {'Limiter' if classical_mode == 'guarded' else 'Historical context (internal)'}"]
-        if audience == "internal":
-            meta.append(f"**Draft generated:** {generated_at} · local template "
-                        "engine (deterministic, no LLM)")
-            if client.get("fact_notes", "").strip():
-                meta.append(f"**Fact-check notes:** {client['fact_notes'].strip()}")
-            if client.get("review_notes", "").strip():
-                meta.append(f"**Practitioner review notes:** {client['review_notes'].strip()}")
-            meta += ["", "> Internal practitioner draft — review and edit "
-                         "before delivery. Do not send as-is."]
-        else:
-            meta.append(f"**Prepared:** {generated_at[:10]}")
-            meta += ["", f"Dear {name},", "",
-                     "This report is prepared from your birth details within "
-                     "the traditional Four Pillars (Bazi) framework. Please "
-                     "read it at ease — take what serves you, and hold it "
-                     "lightly."]
-        parts.append("\n".join(meta))
-
-    # --- complete detailed report ------------------------------------------
-    overview = _chart_block(chart, lang)
-    focus = client.get("consultation_focus", "").strip()
-    if focus:
-        overview += (f"\n- 本次咨询重点:{focus}" if zh
-                     else f"\n- Consultation focus: {focus}")
-    if dm_line:
-        overview += "\n" + dm_line
-    sections = [("overview", overview)]
-    for key in ("personality", "wealth", "marriage", "family_origin",
-                "career", "children", "guidance"):
-        sections.append((key, secs[key]))
-    if chart:
-        sections.append(("dayun", dayun_details(chart, lang)))
-        sections.append(("classical", classical_risk_section(
-            chart, findings, lang, classical_mode,
-            client_safe=(audience == "client"))))
-    else:
-        sections.append(("classical", "(排盘不可用,古籍风险层待补。)" if zh else
-                         "(Chart unavailable — classical risk layer pending.)"))
-    sections.append(("disclaimer", _DISCLAIMER_ZH if zh else _DISCLAIMER_EN))
-
-    for i, (key, body) in enumerate(sections):
-        t_zh, t_en = REPORT_SECTION_TITLES[key]
-        heading = f"## {_ZH_NUMS[i]}、{t_zh}" if zh else f"## {i + 1}. {t_en}"
-        parts.append(f"{heading}\n{body}")
-
-    # --- tail: appendix + signature (internal) or plain signature (client) --
-    if audience == "internal":
-        pairs = source_appendix(findings)
-        details = source_details(findings)
-        pending = sum(1 for f in findings
-                      if f.get("review_state") == "needs_practitioner_review")
-        if zh:
-            appendix = ("\n".join(f"- {rid} → {a}" for rid, a in pairs)
-                        or "-(本次无古籍出处条目)")
-            parts.append("### 附:结论出处(执业者备查)\n" + appendix + "\n\n"
-                         "正文中的编号(如 R-DM-01)为本地规则引擎的规则号,"
-                         f"可在工作台“结论明细”面板核对证据与出处。\n"
-                         f"待执业者复核的解释性结论：{pending} 条。")
-            if details:
-                parts.append("### 附:来源短引文(内部复核)\n" + "\n".join(
-                    f"- {d['anchor']}（{d['edition']} · {d['source_file']} "
-                    f"L{d['start_line']}）\n  - {d['passage']}"
-                    for d in details))
-            parts.append("—\n由 " + APP_TITLE +
-                         " 辅助生成;最终内容由执业者审定并负责。")
-        else:
-            appendix = ("\n".join(f"- {rid} → {a}" for rid, a in pairs)
-                        or "- (no classical source entries this time)")
-            parts.append("### Appendix: finding sources (for practitioner "
-                         "review)\n" + appendix + "\n\n"
-                         "IDs in the text (e.g. R-DM-01) are local rule-engine "
-                         "rule numbers; evidence and sources can be checked in "
-                         f"the workspace \"Findings\" panel.\n"
-                         f"Interpretive findings pending practitioner review: {pending}.")
-            if details:
-                parts.append("### Appendix: source excerpts (internal review)\n"
-                             + "\n".join(
-                                 f"- {d['anchor']} ({d['edition']} · "
-                                 f"{d['source_file']} L{d['start_line']})\n"
-                                 f"  - {d['passage']}"
-                                 for d in details))
-            parts.append("—\nPrepared with " + APP_TITLE + "; final content "
-                         "reviewed, approved and owned by the practitioner.")
-    else:
-        parts.append("—\n本报告由您的执业顾问依传统四柱体系整理并审定。" if zh else
-                     "—\nPrepared and reviewed for you by your consulting "
-                     "practitioner.")
-
-    text = "\n\n".join(parts)
-    if audience == "client":
-        text = strip_rule_ids(text)
-    return text
 
 
 # ---------------------------------------------------------------------------
@@ -732,10 +434,12 @@ def build_draft(client: dict, lang: str, generated_at: str,
 # ---------------------------------------------------------------------------
 
 _STATE_DEFAULTS = {
+    "case_id": uuid.uuid4().hex,
+    "last_name": "",
     "draft_text": "",
     "draft_lang": "English",
     "draft_meta": None,      # dict: client snapshot + generated_at
-    "approved_hash": None,   # sha256 of the approved draft text
+    "approved_hash": None,   # hash of the entire approved snapshot
     "versions": [],          # list of dicts: saved_at, lang, text, approved
     "ui_lang": "中文",
     "ai_result": None,       # pending AI output awaiting review
@@ -746,13 +450,14 @@ for _k, _v in _STATE_DEFAULTS.items():
     st.session_state.setdefault(_k, _v)
 
 
-def _text_hash(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+def tr(zh: str, en: str) -> str:
+    return zh if _ui_code() == "zh" else en
 
 
 def _current_client() -> dict:
     s = st.session_state
     return {
+        "case_id": s.case_id,
         "name": s.get("client_name", ""),
         "gender": s.get("client_gender", "Male"),
         "birth_date": s.get("client_birth_date", dt.date(1990, 6, 15)),
@@ -760,133 +465,167 @@ def _current_client() -> dict:
         "time_unknown": s.get("client_time_unknown", False),
         "birthplace": s.get("client_birthplace", ""),
         "tz": s.get("client_tz", DEFAULT_TZ),
+        "fold": s.get("client_fold"),
+        "sect": s.get("client_sect", 2),
+        "longitude": None if s.get("client_time_unknown") else s.get("client_longitude"),
         "consultation_focus": s.get("consultation_focus", ""),
         "fact_notes": s.get("fact_notes", ""),
         "review_notes": s.get("review_notes", ""),
     }
 
 
-def _profile() -> tuple[str, str]:
-    return (st.session_state.get("report_audience", "internal"),
-            st.session_state.get("classical_mode", "guarded"))
+def _profile():
+    s = st.session_state
+    audience = s.get("report_audience", "client")
+    return (s.get("report_lang", "中文"), audience,
+            effective_classical_mode(audience, s.get("classical_mode", "guarded")))
 
 
-def _append_version(text: str, lang: str, audience: str, depth: str,
-                    approved: bool = False,
-                    classical_mode: str = "guarded") -> None:
-    st.session_state.versions.append({
-        "saved_at": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "lang": lang, "text": text, "approved": approved,
-        "audience": audience, "depth": depth, "classical_mode": classical_mode,
-    })
+def _matches():
+    return workflow.matches(st.session_state, _current_client(), *_profile())
 
 
-def cb_generate_draft() -> None:
+def _can_approve():
+    s = st.session_state
+    if not (_matches() and s.draft_text.strip()):
+        return False
+    if verify_report(s.draft_meta, s.draft_lang, s.draft_text):
+        return False
+    meta = s.draft_meta["chart"]["meta"]
+    return (not meta.get("ambiguous_pillars") or s.get("confirmed_time", False))
+
+
+def _is_approved():
+    s = st.session_state
+    return bool(s.approved_hash and _can_approve() and s.approved_hash == workflow.fingerprint(s))
+
+
+def _reset_context():
+    s = st.session_state
+    workflow.invalidate(s)
+    for key in ("sel_dayun_idx", "sel_liunian_idx", "sel_liuyue_idx", "sel_liuri_idx",
+                "ai_instructions", "ai_task"):
+        s.pop(key, None)
+
+
+def cb_name_change():
+    s = st.session_state
+    if s.last_name and s.last_name != s.client_name:
+        workflow.preserve_edits(s)
+        s.case_id = uuid.uuid4().hex
+        for key in ("fact_notes", "review_notes", "consultation_focus"):
+            s[key] = ""
+        _reset_context()
+    s.last_name = s.client_name
+
+
+def cb_new_client():
+    s = st.session_state
+    workflow.preserve_edits(s)
+    _reset_context()
+    for key in list(s):
+        if key.startswith("client_") or key in ("fact_notes", "review_notes", "consultation_focus",
+                                            "report_audience", "classical_mode", "chart_cache"):
+            del s[key]
+    s.case_id = uuid.uuid4().hex
+    s.last_name = s.draft_text = ""
+    s.draft_meta = None
+    s.report_lang = s.ui_lang
+
+
+def cb_generate_draft(matrix=False):
+    s = st.session_state
     client = _current_client()
     if not client["name"].strip():
-        st.session_state["flash_warning"] = True
+        s.flash_warning = True
         return
-    lang = st.session_state.get("report_lang", "English")
-    audience, classical_mode = _profile()
-    classical_mode = effective_classical_mode(audience, classical_mode)
-    generated_at = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    chart_data, _err = compute_chart(client)
-    text = build_draft(client, lang, generated_at, chart_data, audience,
-                       "detailed", classical_mode)
-    st.session_state.draft_text = text
-    st.session_state.draft_lang = lang
-    st.session_state.draft_meta = {"client": client, "generated_at": generated_at,
-                                   "audience": audience, "depth": "detailed",
-                                   "classical_mode": classical_mode}
-    st.session_state.approved_hash = None
-    _append_version(text, lang, audience, "detailed",
-                    classical_mode=classical_mode)
-    st.toast(_t()["toast_generated"].format(lang=lang), icon="📝")
-
-
-def cb_generate_matrix() -> None:
-    """Generate all safe audience × classical-mode detailed versions."""
-    client = _current_client()
-    if not client["name"].strip():
-        st.session_state["flash_warning"] = True
+    chart, error = compute_chart(client)
+    if chart is None:
+        workflow.invalidate(s)
+        s.generation_error = error
         return
-    lang = st.session_state.get("report_lang", "English")
-    sel_audience, sel_mode = _profile()
-    sel_mode = effective_classical_mode(sel_audience, sel_mode)
-    generated_at = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    chart_data, _err = compute_chart(client)
+    lang, audience, mode = _profile()
+    selected = (audience, mode)
     profiles = (("internal", "guarded"), ("internal", "unfiltered"),
-                ("client", "guarded"))
-    for audience, classical_mode in profiles:
-        text = build_draft(client, lang, generated_at, chart_data,
-                           audience, "detailed", classical_mode)
-        _append_version(text, lang, audience, "detailed",
-                        classical_mode=classical_mode)
-        if (audience, classical_mode) == (sel_audience, sel_mode):
-            st.session_state.draft_text = text
-    st.session_state.draft_lang = lang
-    st.session_state.draft_meta = {"client": client, "generated_at": generated_at,
-                                   "audience": sel_audience, "depth": "detailed",
-                                   "classical_mode": sel_mode}
-    st.session_state.approved_hash = None
-    st.toast(_t()["toast_matrix"], icon="🧩")
+                ("client", "guarded")) if matrix else (selected,)
+    generated_at = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M UTC+8")
+    batch = {}
+    drafts = build_drafts(client, lang, generated_at, chart, profiles)
+    for (a, m), text in drafts.items():
+        meta = workflow.make_meta(client, chart, a, m, generated_at)
+        batch[a, m] = workflow.snapshot(meta, lang, text)
+    workflow.preserve_edits(s)
+    s.versions.extend(batch.values())
+    workflow.load_draft(s, batch[selected])
+    st.toast(_t()["toast_matrix"] if matrix else _t()["toast_generated"].format(lang=lang))
 
 
-def cb_approve() -> None:
-    st.session_state.approved_hash = _text_hash(st.session_state.draft_text)
-    st.toast(_t()["toast_approved"], icon="✅")
+def cb_approve():
+    s = st.session_state
+    if _can_approve():
+        s.edited_after = False
+        s.approved_hash = workflow.fingerprint(s)
+        st.toast(_t()["toast_approved"], icon="✅")
 
 
-def cb_revoke_approval() -> None:
-    st.session_state.approved_hash = None
+def cb_revoke_approval():
+    workflow.invalidate(st.session_state)
     st.toast(_t()["toast_revoked"], icon="↩️")
 
 
-def cb_save_version() -> None:
-    meta = st.session_state.draft_meta or {}
-    _append_version(st.session_state.draft_text, st.session_state.draft_lang,
-                    meta.get("audience", ""), meta.get("depth", ""),
-                    approved=_is_approved(),
-                    classical_mode=meta.get("classical_mode", "guarded"))
-    st.toast(_t()["toast_saved"].format(n=len(st.session_state.versions)), icon="💾")
+def cb_save_version():
+    s = st.session_state
+    s.versions.append(workflow.snapshot(s.draft_meta, s.draft_lang, s.draft_text, _is_approved()))
+    s.saved_fingerprint = workflow.fingerprint(s)
+    st.toast(_t()["toast_saved"].format(n=len(s.versions)), icon="💾")
 
 
-def cb_restore_version(idx: int) -> None:
-    v = st.session_state.versions[idx]
-    st.session_state.draft_text = v["text"]
-    st.session_state.draft_lang = v["lang"]
-    meta = dict(st.session_state.draft_meta or {})
-    meta["audience"] = v.get("audience", "")
-    meta["depth"] = v.get("depth", "")
-    meta["classical_mode"] = v.get("classical_mode", "guarded")
-    st.session_state.draft_meta = meta
-    st.session_state.approved_hash = None
+def cb_restore_version(idx: int):
+    s = st.session_state
+    version = s.versions[idx]
+    workflow.preserve_edits(s)
+    _reset_context()
+    workflow.load_draft(s, version)
+    client = s.draft_meta["client"]
+    for k, value in client.items():
+        key = k if k in ("case_id", "fact_notes", "review_notes", "consultation_focus") else "client_" + k
+        s[key] = value
+    s.clock_key = (client["birth_date"], client["birth_time"], client["tz"], client["time_unknown"])
+    s.last_name = client["name"]
+    s.report_audience = version["audience"]
+    s.report_lang = version["lang"]
+    s.classical_mode = version["classical_mode"]
     st.toast(_t()["toast_restored"].format(n=idx + 1), icon="🔄")
 
 
-def cb_delete_version(idx: int) -> None:
+def cb_delete_version(idx: int):
     st.session_state.versions.pop(idx)
     st.toast(_t()["toast_deleted"].format(n=idx + 1), icon="🗑️")
 
 
-def cb_apply_ai() -> None:
-    st.session_state.draft_text = st.session_state.ai_result
-    st.session_state.ai_result = None
-    st.session_state.approved_hash = None
+def cb_apply_ai():
+    s = st.session_state
+    pending = s.ai_result
+    if not pending or not _matches() or pending["source"] != workflow.fingerprint(s):
+        s.ai_result = None
+        return
+    workflow.preserve_edits(s)
+    workflow.invalidate(s)
+    s.draft_meta = dict(s.draft_meta, id=uuid.uuid4().hex, ai_used=True)
+    s.draft_text = pending["text"]
+    s.report_lang = s.draft_lang = pending["lang"]
     st.toast(_t()["toast_ai_applied"], icon="🤖")
 
 
-def cb_discard_ai() -> None:
+def cb_discard_ai():
     st.session_state.ai_result = None
 
 
-def _is_approved() -> bool:
-    return (bool(st.session_state.draft_text.strip())
-            and st.session_state.approved_hash == _text_hash(st.session_state.draft_text))
-
-
-def _edited_after_approval() -> bool:
-    return (st.session_state.approved_hash is not None) and not _is_approved()
+def cb_edit():
+    s = st.session_state
+    s.edited_after = bool(s.approved_hash) or s.get("edited_after", False)
+    s.approved_hash = None
+    s.ai_result = s.pdf_cache = None
 
 
 # ---------------------------------------------------------------------------
@@ -921,7 +660,7 @@ def _theme_type() -> str:
 _LIGHT = {
     "paper": "#F6F0E4", "paper-2": "#FBF6EC", "card": "#FFFDF8",
     "card-2": "#FBF5E9", "ink": "#2A2317", "ink-soft": "#6E6353",
-    "muted": "#978A73", "line": "#E6DAC3", "line-strong": "#D8C7A6",
+    "muted": "#716248", "line": "#E6DAC3", "line-strong": "#D8C7A6",
     "accent": "#B23A28", "accent-soft": "#F1DED6", "cinnabar-ink": "#8C2E20",
     "gold": "#A67C1A", "seal-fg": "#FBF6EC",
     "banner-fg": "#8C2E20", "ok": "#3A7D5C", "ok-soft": "#EEF5F0",
@@ -935,7 +674,7 @@ _LIGHT = {
 _DARK = {
     "paper": "#16120C", "paper-2": "#1C1710", "card": "#221C13",
     "card-2": "#1E1810", "ink": "#EDE4D2", "ink-soft": "#B6A788",
-    "muted": "#8A7D65", "line": "#352D20", "line-strong": "#463A28",
+    "muted": "#B6A788", "line": "#352D20", "line-strong": "#463A28",
     "accent": "#DA6349", "accent-soft": "#38201A", "cinnabar-ink": "#E7876F",
     "gold": "#D6B45A", "seal-fg": "#F6EEDC",
     "banner-fg": "#E7876F", "ok": "#7FC49E", "ok-soft": "#22312A",
@@ -1504,7 +1243,10 @@ with st.sidebar:
                    if _ui_code() == "zh" else
                    "No local texts loaded. Reports use built-in rules without source excerpts.")
 
-    st.text_input(T["name_label"], key="client_name",
+    if get_kb().skipped:
+        st.warning(tr("无法读取，已跳过：", "Unreadable texts skipped: ") + ", ".join(get_kb().skipped))
+    st.button(tr("＋ 新客户", "＋ New client"), on_click=cb_new_client, key="new_client")
+    st.text_input(T["name_label"], key="client_name", on_change=cb_name_change,
                   placeholder=T["name_placeholder"])
     st.radio(T["sex_label"], ["Male", "Female"], key="client_gender",
              horizontal=True, help=T["sex_help"],
@@ -1516,21 +1258,56 @@ with st.sidebar:
     st.checkbox(T["time_unknown_label"], key="client_time_unknown",
                 help=T["time_unknown_help"])
     st.time_input(T["birth_time_label"], key="client_birth_time",
-                  value=dt.time(12, 0), step=300,
+                  value=dt.time(12, 0), step=60,
                   disabled=st.session_state.get("client_time_unknown", False))
     st.text_input(T["birthplace_label"], key="client_birthplace",
                   placeholder=T["birthplace_placeholder"])
     st.selectbox(T["tz_label"], TZ_OPTIONS, key="client_tz",
                  index=TZ_OPTIONS.index(DEFAULT_TZ) if DEFAULT_TZ in TZ_OPTIONS else 0,
                  help=T["tz_help"])
+    s = st.session_state
+    # A previous fold belongs to one specific date, clock time and zone.
+    clock_key = (s.client_birth_date, s.client_birth_time, s.client_tz, s.client_time_unknown)
+    if s.get("clock_key") != clock_key:
+        s.client_fold = None
+        s.clock_key = clock_key
+    # Offer a fold choice only for a repeated wall time. Gaps are rejected by the engine.
+    wall = dt.datetime.combine(s.client_birth_date, s.client_birth_time)
+    tz = zoneinfo.ZoneInfo(s.client_tz)
+    options = [wall.replace(tzinfo=tz, fold=i) for i in (0, 1)]
+    if not s.client_time_unknown and local_time_status(s.client_birth_date, s.client_birth_time, s.client_tz) == "ambiguous":
+        st.selectbox(tr("重复时刻，选择实际时段", "Repeated time — select occurrence"),
+                     [None, 0, 1], key="client_fold",
+                     format_func=lambda i: tr("请选择", "Select") if i is None else
+                     f"{i + 1} · UTC{options[i]:%z}")
+    else:
+        s.client_fold = None
+    with st.expander(tr("排盘设置 · 换日与真太阳时", "Chart settings · Day boundary and solar clock")):
+        st.selectbox(tr("日柱换日", "Day pillar changes at"), [2, 1], key="client_sect",
+                     format_func=lambda k: tr("子正 00:00（默认）", "00:00 (default)") if k == 2
+                     else tr("子初 23:00", "23:00"))
+        if s.client_time_unknown:
+            s.client_longitude = None
+        st.number_input(tr("出生地经度（选填）", "Birth longitude (optional)"),
+                        min_value=-180.0, max_value=180.0, value=None, step=0.01,
+                        format="%.4f", key="client_longitude", disabled=s.client_time_unknown)
+        st.caption(tr("留空使用当地钟表时间。填入经度后按近似真太阳时排日柱、时柱。东经为正，西经为负。时辰未知时停用。",
+                      "Leave blank for civil time. Enter longitude (east positive, west negative) for approximate solar day and hour. Disabled for unknown hours."))
+    if not s.get("consultation_focus") or any(
+            s.consultation_focus in pair for pair in FOCUS_QUESTIONS.values()):
+        st.caption(tr("从问题开始（可选）", "Start with a question (optional)"))
+        for i, pair in enumerate(FOCUS_QUESTIONS.values()):
+            prompt_text = tr(*pair)
+            if st.button(prompt_text, key=f"focus_{i}", width="stretch"):
+                s.consultation_focus = prompt_text
     st.text_area(T["consult_focus_label"], key="consultation_focus",
                  height=72, help=T["consult_focus_help"])
-    st.text_area(T["fact_notes_label"], key="fact_notes",
-                 height=90, help=T["fact_notes_help"])
-
+    with st.expander(tr("内部备注 · 不进入客户版", "Private notes · excluded from client versions")):
+        st.text_area(T["fact_notes_label"], key="fact_notes", height=90, help=T["fact_notes_help"])
+        st.text_area(T["review_notes_label"], key="review_notes", height=82, help=T["review_notes_help"])
     st.divider()
     st.markdown(f"### {T['report_draft_header']}")
-    st.radio(T["report_lang_label"], ["English", "中文"], key="report_lang",
+    st.radio(T["report_lang_label"], ["中文", "English"], key="report_lang",
              horizontal=True)
     pc1, pc2 = st.columns(2)
     pc1.selectbox(T["audience_label"], list(AUDIENCES), key="report_audience",
@@ -1546,13 +1323,19 @@ with st.sidebar:
                   help=T["classical_mode_help"])
     if st.session_state.get("report_audience") == "client":
         st.caption(T["mode_locked_caption"])
-    st.button(T["generate_btn"], type="primary", width="stretch",
+    generate_label = T["generate_btn"] if s.report_audience == "client" else tr("生成内部草稿", "Generate internal draft")
+    st.button(generate_label, key="generate", type="primary", width="stretch",
               on_click=cb_generate_draft)
     st.button(T["matrix_btn"], width="stretch",
-              on_click=cb_generate_matrix)
+              on_click=cb_generate_draft, args=(True,))
     if st.session_state.pop("flash_warning", None):
         st.warning(T["name_warning"])
+    if error := s.pop("generation_error", None):
+        st.error(T["chart_error"].format(err=error))
     st.caption(T["sidebar_caption"])
+    if st.toggle(tr("用神独立验证", "Independent element review"), key="show_blind_review"):
+        from validation_ui import review_panel
+        review_panel(tr)
 
 T = _t()
 
@@ -1563,8 +1346,12 @@ T = _t()
 client_now = _current_client()
 client_ready = bool(client_now["name"].strip())
 draft_ready = bool(st.session_state.draft_text.strip())
-approved = _is_approved()
-edited_after = _edited_after_approval()
+chart_data, chart_err = compute_chart(client_now)
+stale = bool(s.draft_meta and (not _matches() or chart_data != s.draft_meta["chart"]))
+if stale:
+    workflow.invalidate(s)
+approved = _is_approved() and not stale
+edited_after = s.get("edited_after", False) and not approved
 
 st.markdown(
     '<div class="brand-row">'
@@ -1588,7 +1375,8 @@ approval_chip = (
 st.markdown(
     '<div class="chip-row">'
     + chip(client_ready, T["chip1_on"] if client_ready else T["chip1_off"])
-    + chip(draft_ready, T["chip2_on"] if draft_ready else T["chip2_off"])
+    + chip(draft_ready and not stale, tr("2 · 需重新生成", "2 · Regenerate") if stale
+           else T["chip2_on"] if draft_ready else T["chip2_off"], stale)
     + approval_chip
     + '</div><hr class="rule">',
     unsafe_allow_html=True,
@@ -1600,35 +1388,11 @@ tab_chart, tab_editor, tab_export = st.tabs(
 
 
 # ---------------------------------------------------------------------------
-# Tab 1 — chart placeholder
+# Tab 1 — chart
 # ---------------------------------------------------------------------------
 
-def render_client_card(client: dict) -> None:
-    if not client["name"].strip():
-        st.info(T["empty_client_info"])
-        return
-    e = html.escape
-    time_s = (T["time_unknown_short"] if client["time_unknown"]
-              else client["birth_time"].strftime("%H:%M"))
-    sex_s = T["sex_male"] if client["gender"] == "Male" else T["sex_female"]
-    items = [
-        (T["card_client"], e(client["name"])),
-        (T["card_sex"], e(sex_s)),
-        (T["card_born"], f'{client["birth_date"]:%Y-%m-%d} · {time_s}'),
-        (T["card_birthplace"], e(client["birthplace"]) or "—"),
-        (T["card_tz"], e(client["tz"])),
-        (T["card_report_lang"], e(st.session_state.get("report_lang", "English"))),
-    ]
-    cells = "".join(
-        f'<div class="cc-item"><div class="k">{k}</div><div class="v">{v}</div></div>'
-        for k, v in items
-    )
-    st.markdown(f'<div class="client-card"><div class="cc-grid">{cells}</div></div>',
-                unsafe_allow_html=True)
-
-
 def render_subject_header(client: dict, chart: dict) -> None:
-    """命主 header (design mockup): name · sex · 日主 chip · 真太阳时/节气/出生地."""
+    """命主 header (design mockup): name · sex · 日主 chip · 当地钟表时间/节气/出生地."""
     e = html.escape
     dm = chart["day_master"]
     dm_css = ELEMENTS[dm["element"]]["css"]
@@ -1639,8 +1403,8 @@ def render_subject_header(client: dict, chart: dict) -> None:
     after = T["subj_after"].format(d=term["days_after"], h=term["hours_after"])
     place = e(client["birthplace"].strip()) or "—"
     facts = [
-        (T["subj_truesolar"], meta["local_time"], ""),
-        (T["subj_term"], e(term["name"]), after),
+        (T["subj_local"], T["time_unknown_short"] if meta["approximate_time"] else meta["local_time"], ""),
+        (T["subj_term"], e(term["name"]), tr("正午暂估", "noon estimate") if meta["approximate_time"] else after),
         (T["subj_place"], place, e(client["tz"])),
     ]
     facts_html = "".join(
@@ -1691,7 +1455,7 @@ def _pillar_card(p: dict, role_label: str, role_sub: str,
         f'<div class="p-glyph" style="color:{b_meta["css"]}">{p["branch"]}{void_tag}</div>'
         f'<div class="p-sub">{b_pinyin} · {b_meta["zh"]}</div>'
         f'{daymark}'
-        f'<div class="p-hidden"><div class="hh">藏干</div>{hidden}</div>'
+        f'<div class="p-hidden"><div class="hh">{tr("藏干", "Hidden stems")}</div>{hidden}</div>'
         f'<div class="p-meta">'
         f'<div><span class="mk">{T["nayin_label"]}</span> '
         f'<span class="mv">{p["na_yin"]}</span></div>'
@@ -1723,8 +1487,10 @@ def render_pillar_cards(chart: dict, luck_chain: list) -> None:
             p, f'<span class="zh">{r_zh}</span>', r_en.upper(),
             is_day=(role == "day")))
     for kind, item, sub in luck_chain:
+        column = derive_column(item["ganzhi"], day_stem)
+        column["is_void"] = column["branch"] in chart["day_void_branches"]
         cards.append(_pillar_card(
-            derive_column(item["ganzhi"], day_stem),
+            column,
             T[_LUCK_HEAD[kind]], sub, is_luck=True))
     st.markdown(f'<div class="pillar-grid">{"".join(cards)}</div>',
                 unsafe_allow_html=True)
@@ -1807,25 +1573,25 @@ def _luck_chain(chart: dict) -> list[tuple[str, dict, str]]:
     if not isinstance(di, int) or not (0 <= di < len(dy)):
         return chain
     d = dy[di]
-    chain.append(("dayun", d, (f'{d["start_year"]} · age {d["start_age"]}' if en
-                               else f'{d["start_age"]}岁 · {d["start_year"]}')))
+    chain.append(("dayun", d, (f'{d["start_year"]} · nominal age {d["start_age"]}' if en
+                               else f'{d["start_age"]}虚岁 · {d["start_year"]}')))
 
     ln_list = d["liu_nian"]
     li = st.session_state.get("sel_liunian_idx")
     if not isinstance(li, int) or not (0 <= li < len(ln_list)):
         return chain
     ln = ln_list[li]
-    chain.append(("liunian", ln, (f'{ln["year"]} · age {ln["age"]}' if en
-                                  else f'{ln["year"]} · {ln["age"]}岁')))
+    chain.append(("liunian", ln, (f'{ln["year"]} · nominal age {ln["age"]}' if en
+                                  else f'{ln["year"]} · {ln["age"]}虚岁')))
 
-    ly_list = liu_yue(ln["year"], day_stem)
+    ly_list = months_in_cycle(ln, day_stem)
     yi = st.session_state.get("sel_liuyue_idx")
     if not isinstance(yi, int) or not (0 <= yi < len(ly_list)):
         return chain
     ly = ly_list[yi]
-    chain.append(("liuyue", ly, f'{int(ly["start"][5:7])}月 · {ly["start"]}'))
+    chain.append(("liuyue", ly, ly["start"]))
 
-    lr_list = liu_ri(ln["year"], yi, day_stem)
+    lr_list = days_in_cycle(ln, ly["index"], day_stem)
     ri = st.session_state.get("sel_liuri_idx")
     if not isinstance(ri, int) or not (0 <= ri < len(lr_list)):
         return chain
@@ -1844,105 +1610,6 @@ def _sec_head(title: str, meta: str = "") -> None:
 
 _LUCK_HEAD = {"dayun": "col_dayun", "liunian": "col_liunian",
               "liuyue": "col_liuyue", "liuri": "col_liuri"}
-
-
-def render_chart_table(chart: dict, luck_chain: list) -> None:
-    """Professional row-aligned chart table (+ selected 大运/流年/流月/流日)."""
-    en_ui = _ui_code() == "en"
-    day_stem = chart["day_master"]["stem"]
-
-    cols = []
-    for role in ("year", "month", "day", "hour"):
-        r_en, r_zh = PILLAR_ROLES[role]
-        cols.append({"head": r_en if en_ui else r_zh,
-                     "sub": r_zh if en_ui else r_en.upper(),
-                     "p": chart["pillars"][role],
-                     "cls": "bz-day" if role == "day" else ""})
-    for kind, item, sub in luck_chain:
-        cols.append({"head": T[_LUCK_HEAD[kind]], "sub": sub,
-                     "p": derive_column(item["ganzhi"], day_stem),
-                     "cls": "bz-luck"})
-
-    def tengod_cell(p: dict) -> str:
-        en = (f'<span class="bz-en">{TEN_GOD_EN.get(p["ten_god"], "")}</span>'
-              if en_ui else "")
-        return f'<span class="bz-tg">{p["ten_god"]}{en}</span>'
-
-    def stem_cell(p: dict) -> str:
-        css = ELEMENTS[p["stem_element"]]["css"]
-        return f'<span class="bz-glyph2" style="color:{css}">{p["stem"]}</span>'
-
-    def branch_cell(p: dict) -> str:
-        css = ELEMENTS[p["branch_element"]]["css"]
-        void_tag = (f'<span class="void-tag">{T["void_short"]}</span>'
-                    if p.get("is_void") else "")
-        return f'<span class="bz-glyph2" style="color:{css}">{p["branch"]}</span>{void_tag}'
-
-    def hidden_cell(p: dict) -> str:
-        return '<div class="bz-lines">' + "<br>".join(
-            f'<span class="hs" style="color:{ELEMENTS[h["element"]]["css"]}">'
-            f'{h["stem"]}</span>·{h["ten_god"]}' for h in p["hidden"]) + "</div>"
-
-    def stage_cell(key: str):
-        return lambda p: (f'<span title="{STAGE_EN.get(p[key], "")}">'
-                          f'{p[key]}</span>')
-
-    def shensha_cell(p: dict) -> str:
-        names = p.get("shensha") or []
-        if not names:
-            return '<span class="bz-muted">—</span>'
-        return ('<div class="bz-stars">'
-                + "".join(f'<span class="star">{n}</span>' for n in names)
-                + "</div>")
-
-    def psub_cell(c: dict) -> str:
-        """拼音·五行 sub-row; the natal day column also carries the 命主·元 mark."""
-        p = c["p"]
-        if p is None:
-            return '<span class="bz-muted">—</span>'
-        s_py = STEMS.get(p["stem"], ("", ""))[0]
-        b_py = BRANCHES.get(p["branch"], ("", ""))[0]
-        s_zh = ELEMENTS[p["stem_element"]]["zh"]
-        b_zh = ELEMENTS[p["branch_element"]]["zh"]
-        mark = (f'<br><span class="daymark">{T["daymark"]}</span>'
-                if c["cls"] == "bz-day" else "")
-        return (f'<div class="psub"><span class="py">{s_py}·{b_py}</span> · '
-                f'{s_zh}·{b_zh}{mark}</div>')
-
-    rows = [
-        ("row_tengod", tengod_cell),
-        ("row_stem", stem_cell),
-        ("row_branch", branch_cell),
-        ("row_hidden", hidden_cell),
-        ("row_nayin", lambda p: p["na_yin"]),
-        ("row_void", lambda p: "".join(p["void_pair"])),
-        ("row_stage_day", stage_cell("stage_day")),
-        ("row_stage_self", stage_cell("stage_self")),
-        ("row_shensha", shensha_cell),
-    ]
-
-    head = "".join(
-        f'<th class="{c["cls"]}">{c["head"]}'
-        + (f'<span class="bz-sub">{c["sub"]}</span>' if c["sub"] else "")
-        + "</th>" for c in cols
-    )
-    body = []
-    for label_key, fn in rows:
-        tds = "".join(
-            f'<td class="{c["cls"]}">'
-            + (fn(c["p"]) if c["p"] is not None else '<span class="bz-muted">—</span>')
-            + "</td>" for c in cols
-        )
-        body.append(f'<tr><th class="rl">{T[label_key]}</th>{tds}</tr>')
-    # 拼音·五行 sub-row sits directly under 地支 (design mockup)
-    psub_tds = "".join(f'<td class="{c["cls"]}">{psub_cell(c)}</td>' for c in cols)
-    body.insert(3, f'<tr><th class="rl"></th>{psub_tds}</tr>')
-    st.markdown(
-        f'<div class="bz-wrap"><table class="bz-table">'
-        f'<thead><tr><th class="rl"></th>{head}</tr></thead>'
-        f'<tbody>{"".join(body)}</tbody></table></div>',
-        unsafe_allow_html=True,
-    )
 
 
 def render_relations(chart: dict, luck_chain: list) -> None:
@@ -1985,8 +1652,9 @@ def _luck_card_row(level: str, items: list, top_fn, now_idx: int = -1) -> None:
     sel = st.session_state.get(_LUCK_KEY[level])
     with st.container(key=f"luckrow_{level}"):
         for i, it in enumerate(items):
-            now = " ·今" if i == now_idx else ""
-            label = f"{top_fn(it)}{now}\n\n{_gz_md(it)}\n\n{it['ten_god']}"
+            now = tr(" ·今", " ·now") if i == now_idx else ""
+            god = it["ten_god"] if _ui_code() == "zh" else TEN_GOD_EN[it["ten_god"]]
+            label = f"{top_fn(it)}{now}\n\n{_gz_md(it)}\n\n{god}"
             st.button(label, key=f"lk_{level}_{i}",
                       type="primary" if sel == i else "secondary",
                       on_click=_pick_luck, args=(level, i))
@@ -1995,26 +1663,28 @@ def _luck_card_row(level: str, items: list, top_fn, now_idx: int = -1) -> None:
 def render_dayun_section(chart: dict) -> None:
     """大运 section — its own clickable ganzhi-card row."""
     luck = chart["luck"]
-    this_year = dt.date.today().year
     _sec_head(T["dayun_title"])
     direction = (T["dir_forward"] if luck["direction"] == "forward"
                  else T["dir_reverse"])
-    st.caption(T["qiyun_caption"].format(
-        dir=direction, date=luck["start_solar_date"],
-        y=luck["start_elapsed"]["years"], m=luck["start_elapsed"]["months"],
-        d=luck["start_elapsed"]["days"]) + " · " + T["dayun_hint"])
+    if chart["meta"]["approximate_time"]:
+        st.caption(tr("下列大运以正午暂估，实际范围见上方。", "Noon estimates only. See the range above."))
+    else:
+        st.caption(T["qiyun_caption"].format(
+            dir=direction, date=luck["start_solar_date"],
+            y=luck["start_elapsed"]["years"], m=luck["start_elapsed"]["months"],
+            d=luck["start_elapsed"]["days"]) + " · " + T["dayun_hint"])
     dy = luck["da_yun"]
-    dy_now = next((i for i, d in enumerate(dy)
-                   if d["start_year"] <= this_year < d["start_year"] + 10), -1)
+    dy_now = current_luck_index(chart) if not chart["meta"]["approximate_time"] else -1
     _luck_card_row("dayun", dy,
-                   lambda d: f'{d["start_age"]}岁·{d["start_year"]}', dy_now)
+                   lambda d: f'{d["start_age"]}{tr("虚岁", " nominal")}·{d["start_year"]}', dy_now)
 
 
 def render_liu_section(chart: dict) -> None:
     """流年 · 流月 · 流日 — a section separate from 大运, shown after a pick."""
     luck = chart["luck"]
     day_stem = chart["day_master"]["stem"]
-    this_year = dt.date.today().year
+    today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8)))
+    this_year = flow_year(today)
     _sec_head(T["sec_liu"])
 
     dy = luck["da_yun"]
@@ -2024,77 +1694,106 @@ def render_liu_section(chart: dict) -> None:
         return
 
     ln = dy[di]["liu_nian"]
-    ln_now = next((j for j, x in enumerate(ln) if x["year"] == this_year), -1)
-    _luck_level_label("liunian", f'{dy[di]["ganzhi"]}大运 · {dy[di]["start_year"]}起')
+    ln_now = -1
+    if not chart["meta"]["approximate_time"] and di == current_luck_index(chart):
+        ln_now = next((j for j, x in enumerate(ln) if x["year"] == this_year), -1)
+    start = dy[di]["start_date"]
+    if chart["meta"]["approximate_time"]:
+        start = tr("约 ", "about ") + str(dy[di]["start_year"])
+    _luck_level_label("liunian", f'{dy[di]["ganzhi"]} · {start}')
     _luck_card_row("liunian", ln,
-                   lambda x: f'{x["year"]}·{x["age"]}岁', ln_now)
+                   lambda x: f'{x["year"]}·{x["age"]}{tr("虚岁", " nominal")}', ln_now)
     li = st.session_state.get("sel_liunian_idx")
     if not isinstance(li, int) or not (0 <= li < len(ln)):
         st.caption(T["liunian_hint"])
         return
 
-    ly = liu_yue(ln[li]["year"], day_stem)
-    _luck_level_label("liuyue", f'{ln[li]["year"]}年 {ln[li]["ganzhi"]}')
-    _luck_card_row("liuyue", ly, lambda k: f'{int(k["start"][5:7])}月')
+    year_item = ln[li]
+    if year_item["partial"] and not chart["meta"]["approximate_time"]:
+        last = dt.date.fromisoformat(year_item["end_date"]) - dt.timedelta(days=1)
+        st.caption(tr("交运流年 · 本步大运适用日期", "Shared year · Dates in this cycle")
+                   + f' {year_item["start_date"]} – {last}')
+    ly = months_in_cycle(year_item, day_stem)
+    _luck_level_label("liuyue", f'{ln[li]["year"]} · {ln[li]["ganzhi"]}')
+    _luck_card_row("liuyue", ly, lambda k: k["start"][:7])
     yi = st.session_state.get("sel_liuyue_idx")
     if not isinstance(yi, int) or not (0 <= yi < len(ly)):
         st.caption(T["liuyue_hint"])
         return
 
-    lr = liu_ri(ln[li]["year"], yi, day_stem)
-    _luck_level_label(
-        "liuri", f'{ln[li]["year"]}年 {int(ly[yi]["start"][5:7])}月 '
-                 f'(公历 {ly[yi]["start"]} 起) {ly[yi]["ganzhi"]}')
+    lr = days_in_cycle(year_item, ly[yi]["index"], day_stem)
+    _luck_level_label("liuri", f'{ly[yi]["start"]} {ly[yi]["start_time"]} UTC+8 · {ly[yi]["ganzhi"]}')
     _luck_card_row("liuri", lr, lambda k: k["md"])
+    ri = st.session_state.get("sel_liuri_idx")
+    if isinstance(ri, int) and 0 <= ri < len(lr):
+        st.caption(f'{lr[ri]["date"]} · {lr[ri]["start_time"]}–{lr[ri]["end_time"]} UTC+8')
     st.caption(T["liuri_hint"])
 
 
-def render_dayun(chart: dict) -> None:
-    luck = chart["luck"]
-    st.markdown(f"#### {T['dayun_title']}")
-    direction = (T["dir_forward"] if luck["direction"] == "forward"
-                 else T["dir_reverse"])
-    st.caption(T["qiyun_caption"].format(
-        dir=direction, date=luck["start_solar_date"],
-        y=luck["start_elapsed"]["years"], m=luck["start_elapsed"]["months"],
-        d=luck["start_elapsed"]["days"]))
-    cards = []
-    for d in luck["da_yun"]:
-        s_css = ELEMENTS[d["stem_element"]]["css"]
-        b_css = ELEMENTS[d["branch_element"]]["css"]
-        age = f'{d["start_age"]}{T["sui"]}' if T["sui"] else str(d["start_age"])
-        cards.append(
-            f'<div class="dayun-card">'
-            f'<div class="dayun-age">{age} · {d["start_year"]}</div>'
-            f'<div class="dayun-gz"><span style="color:{s_css}">{d["stem"]}</span>'
-            f'<span style="color:{b_css}">{d["branch"]}</span></div>'
-            f'<div class="dayun-tg">{tg_label(d["ten_god"])}</div>'
-            f'</div>'
-        )
-    st.markdown(f'<div class="dayun-row">{"".join(cards)}</div>',
-                unsafe_allow_html=True)
-
-
 with tab_chart:
-    chart_data, chart_err = compute_chart(client_now)
     if chart_err:
         st.error(T["chart_error"].format(err=chart_err))
     else:
-        if chart_data["meta"]["approximate_time"]:
-            st.caption(T["approx_note"])
+        if note := chart_data["meta"].get("time_note_" + _ui_code()):
+            if chart_data["meta"]["approximate_time"] or chart_data["meta"].get("solar", {}).get("near_boundary"):
+                st.warning(note)
+            else:
+                st.caption(note)
         if client_now["name"].strip():
             render_subject_header(client_now, chart_data)
         else:
             st.info(T["empty_client_info"])
-        luck_chain = _luck_chain(chart_data)
+        findings = analyze(chart_data)
+        if question := client_now["consultation_focus"].strip():
+            label, answer = focus_reading(question, chart_data, findings, s.ui_lang)
+            with st.container(border=True):
+                st.caption(tr("本次咨询重点", "Consultation focus"))
+                st.text(label)
+                if answer:
+                    st.write(answer)
+                    st.caption(tr("本地规则初读 · 仅供文化参考", "Local rules · For cultural reflection only"))
+                else:
+                    st.caption(tr("问题已记录，供顾问撰写答复。", "Question saved for the practitioner to address."))
+        uncertain = chart_data["meta"]["ambiguous_pillars"]
+        luck_chain = [] if uncertain else _luck_chain(chart_data)
         _sec_head(T["sec_chart"], T["sec_chart_meta"])
         render_pillar_cards(chart_data, luck_chain)
         render_relations(chart_data, luck_chain)
+        dm = next(f for f in findings if f["rule_id"] == "R-DM-01")
+        selection = dm["core"]["yongshen"]["decision"]
+        st.markdown(tr("**用神取舍**　", "**Element selection**　") + decision_summary(selection, s.ui_lang))
+        if selection["tier"] == "provisional":
+            st.caption(tr("须先核实成立条件，不据此补益。", "Confirm the underlying conditions before drawing any conclusion."))
+        with st.expander(tr("旺衰、格局与用神 · 核对依据", "Strength, pattern and element selection")):
+            for heading, lines in core_sections(dm["core"], s.ui_lang):
+                st.markdown(f"**{heading}**")
+                for line in lines:
+                    st.write(line)
+            st.caption(tr("仅分析原局。月支单独看，同五行藏干计根，日干不计透出。合会配对不自动作化。",
+                          "Natal chart only. The month branch is separate. Roots share the day element. Exposure excludes the day stem."))
         st.caption(T["stage_note"] + " " + T["shensha_note"])
         _sec_head(T["sec_wuxing"])
         render_element_counts(chart_data)
-        render_dayun_section(chart_data)
-        render_liu_section(chart_data)
+        if not uncertain:
+            render_dayun_section(chart_data)
+            render_liu_section(chart_data)
+            if luck_chain:
+                period = analyze_period(chart_data, dm["core"], s.sel_dayun_idx,
+                                        s.sel_liunian_idx if len(luck_chain) > 1 else None)
+                period_title = tr("所选岁运取用", "Selected period assessment")
+            else:
+                today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
+                period = period_on(chart_data, dm["core"], today)
+                period_title = tr("当前岁运取用", "Current period assessment")
+            lines = period_lines(period, s.ui_lang)
+            st.markdown(f"**{period_title}**　{lines[0]}")
+            if period["status"] != "withheld":
+                st.write(lines[2])
+                with st.expander(tr("岁运流通与合化依据", "Period flow and combination evidence")):
+                    st.caption(tr("仅看大运和流年。内部报告按生成日期取当期。",
+                                  "Decade and year only. Internal reports use the generation date."))
+                    for line in [lines[1], *lines[3:], *transform_lines(period["transform"], s.ui_lang)]:
+                        st.write(line)
         with st.expander(T["findings_expander"]):
             st.caption(T["findings_caption"])
             strength_label = {"high": T["strength_high"],
@@ -2106,7 +1805,7 @@ with tab_chart:
                 "confirmed": "已确认" if _ui_code() == "zh" else "Confirmed",
                 "rejected": "不采用" if _ui_code() == "zh" else "Rejected",
             }
-            rows = findings_table(analyze(chart_data), _ui_code())
+            rows = findings_table(findings, _ui_code())
             lines = [
                 f"| {T['th_rule']} | {T['th_finding']} | {T['th_strength']} "
                 f"| {T['th_evidence']} | {T['th_source']} | {T['th_excerpt']} "
@@ -2134,8 +1833,13 @@ with tab_chart:
 # ---------------------------------------------------------------------------
 
 with tab_editor:
-    if not draft_ready:
+    if not s.draft_meta:
         st.info(T["editor_empty"])
+    elif stale:
+        st.warning(tr("资料或报告选项已更改。请重新生成，或在版本页恢复原案。", "Inputs changed. Regenerate or restore the original case in Versions."))
+        workflow.preserve_edits(s)
+        # Keep the editor's widget value when Streamlit removes the hidden widget.
+        s.draft_text = s.draft_text
     else:
         meta = st.session_state.draft_meta or {}
         prof_a = T["audience_opts"].get(meta.get("audience", ""), "")
@@ -2144,9 +1848,19 @@ with tab_editor:
         st.caption(T["meta_caption"].format(
             lang=st.session_state.draft_lang,
             at=meta.get("generated_at", "—")) + profile_s)
-        if meta.get("audience") == "internal":
-            st.text_area(T["review_notes_label"], key="review_notes",
-                         height=82, help=T["review_notes_help"])
+        problems = verify_report(meta, s.draft_lang, s.draft_text)
+        if problems:
+            st.error(tr("核对未通过，已暂停审批。请还原版本或修正：", "Approval paused. Restore or correct: ") + " · ".join(problems))
+        else:
+            st.caption(tr("✓ 已核对客户、出生资料、命盘总览及免责声明。解读内容仍须人工复核。",
+                          "✓ Client, birth data, chart overview and disclaimer checked. Review the interpretation manually."))
+        if meta["audience"] == "internal":
+            st.warning(tr("内部版含审核资料，请勿直接交付。", "Internal review only. Do not send to clients."))
+        if meta["ai_used"]:
+            st.info(tr("此版本使用过 AI 文字辅助。", "AI-assisted text in this version."))
+        if chart_data["meta"].get("ambiguous_pillars"):
+            st.warning(chart_data["meta"]["time_note_" + _ui_code()])
+            st.checkbox(tr("已核对候选命盘，接受正午暂估的局限", "I reviewed the alternatives and accept the noon estimate."), key="confirmed_time")
         st.markdown(f"#### {T['preview_label']}")
         st.markdown(
             draft_to_html_fragment(
@@ -2156,7 +1870,7 @@ with tab_editor:
             unsafe_allow_html=True,
         )
         with st.expander(T["source_editor_label"]):
-            st.text_area(T["editor_label"], key="draft_text", height=460,
+            st.text_area(T["editor_label"], key="draft_text", height=460, on_change=cb_edit,
                          label_visibility="collapsed")
         text = st.session_state.draft_text
         st.caption(T["count_caption"].format(chars=len(text), words=len(text.split())))
@@ -2171,7 +1885,7 @@ with tab_editor:
                           on_click=cb_revoke_approval)
             else:
                 st.button(T["approve_btn"], type="primary", width="stretch",
-                          on_click=cb_approve)
+                          on_click=cb_approve, disabled=not _can_approve())
         with c3:
             if approved:
                 st.success(T["approved_msg"])
@@ -2185,20 +1899,36 @@ with tab_editor:
                 task = st.selectbox(
                     T["ai_task_label"], list(TASK_CODES), key="ai_task",
                     format_func=lambda c: T["ai_task_labels"][c])
-                st.text_input(T["ai_instructions_label"], key="ai_instructions")
-                if st.button(T["ai_run_btn"], key="ai_run"):
-                    with st.spinner(T["ai_running"]):
-                        try:
-                            st.session_state.ai_result = LLM.assist(
-                                task, st.session_state.draft_text,
-                                st.session_state.draft_lang,
-                                st.session_state.get("ai_instructions", ""))
-                        except Exception as exc:
-                            st.session_state.ai_result = None
-                            st.error(str(exc))
-                if st.session_state.ai_result:
+                instructions = st.text_input(T["ai_instructions_label"], key="ai_instructions")
+                st.warning(tr("只外送下方七节叙述及指示。请检查手写内容是否含个人资料，取得授权再发送。",
+                              "Only the seven narrative sections and instructions below leave this device. Check edits for private data and obtain consent."))
+                if task == "translate":
+                    st.caption(tr("翻译第 2–8 节，其他章节按原始命盘以目标语言重新生成。原稿保存在版本页。",
+                                  "Translate sections 2–8. Other sections are rebuilt locally in the target language. The original draft is saved."))
+                try:
+                    payload, target, extra = ai_edit.prepare(meta, text, s.draft_lang, task, instructions)
+                    host = urlsplit(LLM.base_url).hostname
+                    prompt = user_prompt(task, payload, target, extra)
+                    st.text(f"{host} · {LLM.model} · {target}")
+                    st.code(prompt, language=None, wrap_lines=True)
+                    source = workflow.fingerprint(s)
+                    request_id = workflow.digest(source, prompt, LLM.base_url, LLM.model)
+                    consent = st.checkbox(tr("已核对外送内容并获授权", "I reviewed and authorized this request"),
+                                          key="consent_" + request_id)
+                    if st.button(T["ai_run_btn"], key="ai_run", disabled=not consent):
+                        s.ai_result = None
+                        with st.spinner(T["ai_running"]):
+                            result = LLM.assist(task, payload, target, extra)
+                            revised = ai_edit.assemble(meta, text, task, payload, target, result)
+                            s.ai_result = dict(text=revised, lang=target, source=source, request=request_id)
+                    if s.ai_result and s.ai_result["request"] != request_id:
+                        s.ai_result = None
+                except (ValueError, RuntimeError) as exc:
+                    s.ai_result = None
+                    st.error(str(exc))
+                if s.ai_result:
                     st.caption(T["ai_result_caption"])
-                    st.text_area("ai_preview", value=st.session_state.ai_result,
+                    st.text_area("ai_preview", value=s.ai_result["text"],
                                  height=240, disabled=True,
                                  label_visibility="collapsed")
                     a1, a2, _ = st.columns([1, 1, 2])
@@ -2218,24 +1948,27 @@ with tab_editor:
 # Tab 3 — versions + export
 # ---------------------------------------------------------------------------
 
-def _safe_filename(client: dict) -> str:
-    stem = re.sub(r"[^\w\-]+", "_", client["name"].strip(), flags=re.UNICODE) or "client"
-    return f"bazi_report_{stem}_{dt.date.today():%Y%m%d}"
-
-
 with tab_export:
     st.markdown(f"#### {T['versions_header']}")
+    st.caption(tr("版本只保留在本次会话中。新建客户不会清空版本，刷新页面可能丢失记录。",
+                  "Versions last for this session. New client keeps them. Reloading may discard them."))
     if not st.session_state.versions:
         st.caption(T["versions_empty"])
     else:
+        query = st.text_input(tr("查找姓名或咨询问题", "Find a name or question"), key="version_query").strip().casefold()
         for idx in range(len(st.session_state.versions) - 1, -1, -1):
             v = st.session_state.versions[idx]
+            saved_client = v["meta"]["client"]
+            if query and query not in (saved_client["name"] + " " + saved_client["consultation_focus"]).casefold():
+                continue
             badge = T["badge_approved"] if v["approved"] else T["badge_draft"]
             v_a = T["audience_opts"].get(v.get("audience", ""), "")
             v_m = T["classical_mode_opts"].get(v.get("classical_mode", "guarded"), "")
             v_label = f" · {v_a}·{v_m}" if v_a and v_m else ""
-            with st.expander(f"v{idx + 1} · {v['saved_at']} · {v['lang']}"
+            name = saved_client["name"].replace("[", "［").replace("]", "］")
+            with st.expander(f"v{idx + 1} · {name} · {v['saved_at']} · {v['lang']}"
                              f"{v_label} · {badge}"):
+                st.text(f'{saved_client["birth_date"]} · {saved_client["tz"]} · {saved_client["consultation_focus"]}')
                 st.text(v["text"][:1200] + ("\n…" if len(v["text"]) > 1200 else ""))
                 b1, b2, _ = st.columns([1, 1, 3])
                 b1.button(T["restore_btn"], key=f"restore_{idx}",
@@ -2248,33 +1981,27 @@ with tab_export:
         st.caption(T["export_no_draft"])
     elif not approved:
         st.warning(T["export_locked"])
-    fname = _safe_filename(client_now)
-    e1, e2, e3 = st.columns(3)
-    report_html = draft_to_html_document(
-        st.session_state.draft_text,
-        st.session_state.draft_lang,
-        theme=_theme_type(),
-    )
-    e1.download_button(T["dl_html"], data=report_html,
-                       file_name=f"{fname}.html", mime="text/html",
-                       width="stretch", disabled=not approved)
-    e2.download_button(T["dl_txt"], data=st.session_state.draft_text,
-                       file_name=f"{fname}.txt", mime="text/plain",
-                       width="stretch", disabled=not approved)
-    with e3:
-        if approved and PDF_AVAILABLE:
+    if approved:
+        meta = s.draft_meta
+        if meta["audience"] == "internal":
+            st.warning(tr("内部复核专用 · 含内部信息", "Internal review only · includes private notes"))
+        st.text(f"{meta['client']['name']} · {s.draft_lang} · {T['audience_opts'][meta['audience']]} · {meta['generated_at']}")
+        fname = workflow.filename(meta, s.draft_lang, s.approved_hash)
+        e1, e2, e3 = st.columns(3)
+        e1.download_button(T["dl_html"], data=draft_to_html_document(s.draft_text, s.draft_lang),
+                           file_name=f"{fname}.html", mime="text/html", width="stretch")
+        e2.download_button(T["dl_txt"], data=s.draft_text, file_name=f"{fname}.txt",
+                           mime="text/plain", width="stretch")
+        with e3:
             try:
-                pdf_bytes = draft_to_pdf(st.session_state.draft_text)
-                st.download_button(T["dl_pdf"], data=pdf_bytes,
-                                   file_name=f"{fname}.pdf",
-                                   mime="application/pdf",
-                                   width="stretch")
+                cache = s.get("pdf_cache")
+                if not cache or cache[0] != s.approved_hash:
+                    s.pdf_cache = (s.approved_hash, draft_to_pdf(s.draft_text))
+                e3.download_button(T["dl_pdf"], data=s.pdf_cache[1],
+                                   file_name=f"{fname}.pdf", mime="application/pdf", width="stretch")
             except Exception as exc:
-                st.button(T["pdf_btn"], disabled=True, width="stretch")
-                st.caption(T["pdf_error"].format(err=exc))
-        else:
-            st.button(T["pdf_btn"], disabled=True, width="stretch",
-                      help=T["pdf_help"])
+                error = str(exc) if isinstance(exc, ValueError) and str(exc).startswith("Unsupported PDF") else type(exc).__name__
+                st.error(T["pdf_error"].format(err=error))
 
 st.markdown("---")
 st.caption(T["footer"])

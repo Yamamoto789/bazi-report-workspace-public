@@ -13,7 +13,6 @@ try:
     from reportlab.lib.styles import ParagraphStyle
     from reportlab.lib.units import mm
     from reportlab.pdfbase import pdfmetrics
-    from reportlab.pdfbase.cidfonts import UnicodeCIDFont
     from reportlab.pdfbase.ttfonts import TTFont
     from reportlab.platypus import (HRFlowable, Paragraph, SimpleDocTemplate,
                                     Spacer, Table, TableStyle)
@@ -23,7 +22,7 @@ except ImportError:  # pragma: no cover
     PDF_AVAILABLE = False
 
 _FONT = "BaziReportCJK"
-_CID_FALLBACK = "STSong-Light"
+_FONT_PATH = Path(__file__).resolve().parent / "fonts" / "NotoSansSC-Regular.ttf"
 _INK = "#29241C"
 _MUTED = "#857B69"
 _ACCENT = "#B04A2F"
@@ -34,23 +33,17 @@ _LINE = "#E2D3BA"
 _RISK_BG = "#F8E9DF"
 
 
-def _register_font() -> str:
-    """Embed a real CJK font when available; fall back to the PDF CID font."""
-    if _FONT in pdfmetrics.getRegisteredFontNames():
-        return _FONT
-    candidates = [
-        Path(r"C:\Windows\Fonts\NotoSerifSC-VF.ttf"),
-        Path(r"C:\Windows\Fonts\simsunb.ttf"),
-        Path(r"C:\Windows\Fonts\simhei.ttf"),
-    ]
-    for path in candidates:
-        if path.exists():
-            pdfmetrics.registerFont(TTFont(_FONT, str(path)))
-            pdfmetrics.registerFontFamily(
-                _FONT, normal=_FONT, bold=_FONT, italic=_FONT, boldItalic=_FONT)
-            return _FONT
-    pdfmetrics.registerFont(UnicodeCIDFont(_CID_FALLBACK))
-    return _CID_FALLBACK
+def _register_font(text: str) -> None:
+    """Embed the same TrueType subsets on all platforms, or fail visibly."""
+    if _FONT not in pdfmetrics.getRegisteredFontNames():
+        pdfmetrics.registerFont(TTFont(_FONT, str(_FONT_PATH)))
+        pdfmetrics.registerFontFamily(
+            _FONT, normal=_FONT, bold=_FONT, italic=_FONT, boldItalic=_FONT)
+    cmap = pdfmetrics.getFont(_FONT).face.charToGlyph
+    missing = sorted({ord(c) for c in text if not c.isspace() and not cmap.get(ord(c))})
+    if missing:
+        codes = ", ".join(f"U+{x:04X}" for x in missing[:6])
+        raise ValueError(f"Unsupported PDF characters / 字型缺字 ({codes}). Use HTML or TXT.")
 
 
 def _styles() -> dict:
@@ -97,7 +90,6 @@ def _inline(text: str) -> str:
     """Escape XML then map the tiny markdown subset we emit to reportlab tags."""
     text = (text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
     text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
-    text = text.replace("`", "")
     return text
 
 
@@ -137,11 +129,10 @@ def draft_to_pdf(draft_text: str, footer: str = "Bazi Report Workspace") -> byte
     """Render the markdown-ish draft into PDF bytes."""
     if not PDF_AVAILABLE:  # pragma: no cover
         raise RuntimeError("reportlab is not installed")
-    font_name = _register_font()
-    global _FONT
-    _FONT = font_name
+    _register_font(draft_text + footer + "•·—")
+    english = draft_text.lstrip().startswith("# Bazi")
     st = _styles()
-    story = [Paragraph("四柱 · 命理 · 咨询", st["eyebrow"])]
+    story = [Paragraph("FOUR PILLARS" if english else "四柱 · 命理 · 咨询", st["eyebrow"])]
     meta_items: list[str] = []
     current_risk = False
     seen_section = False
@@ -185,8 +176,11 @@ def draft_to_pdf(draft_text: str, footer: str = "Bazi Report Workspace") -> byte
             flush_meta()
             story.append(Paragraph("•  " + _inline(stripped[2:]), st["bullet"]))
         elif stripped.startswith("**") and stripped.count("**") >= 2:
-            if not seen_section:
+            if not seen_section and len(stripped) < 180:
                 meta_items.append(stripped)
+            elif not seen_section:
+                flush_meta()
+                story.append(Paragraph(_inline(stripped), st["body"]))
             elif re.fullmatch(r"\*\*.+\*\*", stripped):
                 story.append(Paragraph(_inline(stripped), st["subheading"]))
             else:
@@ -208,7 +202,7 @@ def draft_to_pdf(draft_text: str, footer: str = "Bazi Report Workspace") -> byte
         canvas.line(20 * mm, height - 12 * mm, 190 * mm, height - 12 * mm)
         canvas.setFont(_FONT, 7.5)
         canvas.setFillColor(colors.HexColor(_MUTED))
-        canvas.drawString(20 * mm, height - 9 * mm, "八字命理咨询报告 · Bazi Consultation")
+        canvas.drawString(20 * mm, height - 9 * mm, "Bazi Consultation" if english else "八字命理咨询报告")
         canvas.setFont(_FONT, 8)
         canvas.setFillColor(colors.HexColor(_MUTED))
         canvas.drawString(20 * mm, 12 * mm, footer)

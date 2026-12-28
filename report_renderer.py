@@ -98,7 +98,14 @@ REPORT_CSS = """
 }
 @media print {
   .bz-report { max-width:none; margin:0; padding:16mm 15mm; border:0; border-radius:0; box-shadow:none; }
-  .report-section, .classical-risk, .disclaimer { break-inside:avoid; }
+  .bz-report, .bz-report * { background:#fff !important; box-shadow:none !important; }
+  .bz-report.bz-report, .bz-report.bz-report * {
+    --ink:#211f1b; --ink-soft:#413b33; --muted:#504839;
+    --cinnabar-dark:#782c20; --gold:#674b08;
+    color:#211f1b !important; color-scheme:light;
+  }
+  .report-section h2, .report-section h3 { break-after:avoid; }
+  .report-section li, .report-quote { break-inside:avoid; }
 }
 """
 

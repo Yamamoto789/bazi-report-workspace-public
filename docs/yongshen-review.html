@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>用神獨立覆核 · 合成四柱</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f5ed;color:#202e28;font:16px/1.6 system-ui,sans-serif}
+main,header{max-width:1040px;margin:auto;padding:1rem}h1{font:600 2rem serif;margin:.45rem 0}
+p{margin:.4rem 0}small,legend{color:#4e645c;font-weight:600}aside{background:#fffdf6;position:sticky;top:0;box-shadow:0 3px 10px #0001;z-index:1}
+nav{max-width:1040px;margin:auto;padding:.8rem 1rem;display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+button,select{font:inherit;border:1px solid #a1afa7;border-radius:.5rem;padding:.4rem .6rem;color:inherit;background:white}
+button{background:#18584e;color:white;border:0;cursor:pointer}button:disabled{opacity:.5;cursor:default}
+section{display:grid;grid-template-columns:2fr 1fr 1fr;align-items:center;gap:1rem;padding:1.25rem;
+background:#fffefa;border:1px solid #dadbd3;border-radius:12px;margin-bottom:.8rem}
+b{display:block;font:600 1.45rem/1.7 serif;letter-spacing:.08em;white-space:pre}
+fieldset{grid-column:1/-1;border:0;border-top:1px solid #e8e6df;padding:.4rem 0 0;margin:0}
+legend{font-size:.82rem;padding-right:.5rem}fieldset label{display:inline-block;margin-right:.75rem;cursor:pointer}
+input{accent-color:#18584e}section select{width:100%}progress{flex:1;accent-color:#18584e}
+section.done{border-left:4px solid #18584e}section.done small{color:#18584e}
+@media(max-width:650px){section{grid-template-columns:1fr 1fr;gap:.6rem}section div{grid-column:1/-1}nav{gap:.55rem}progress{display:none}b{font-size:1.2rem}}
+details{grid-column:1/-1}summary{cursor:pointer;color:#18584e}
+.layers{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fit,minmax(155px,1fr))}
+</style>
+<header><small>八字研判　／　獨立盲表 01</small><h1>用神覆核</h1>
+<p>四柱依年、月、日、時排列。請從全局選出首選五行，可填一項次選及多項依據。展開分層覆核可另填八項判斷，留白的項目不計分。資料不足可選「暫緩」，沒判讀的題目留白。</p>
+<p>僅供命理專業覆核者自評。請先選定匿名編號，兩位覆核者請使用不同編號並分開填寫。沒有分日司令或歲運資料。</p>
+<small>全程離線 · 36 組合成四柱 · 關閉後不保留內容，離開前請匯出 JSON。</small></header>
+<aside><nav><label>覆核者 <select id="who"><option value="">選編號</option></select></label>
+<progress id="progress" max="36" value="0"></progress><output id="count" aria-live="polite"></output>
+<button id="save" disabled>匯出 JSON</button></nav></aside>
+<main id="list"></main>
+<script>
+"use strict";
+const charts = ["己酉 丁丑 己丑 丙寅", "辛亥 庚寅 戊辰 己未", "壬子 癸卯 乙巳 丙子", "癸丑 丙辰 甲申 己巳", "甲寅 己巳 壬戌 庚戌", "乙卯 壬午 丙戌 辛卯", "丙辰 乙未 乙丑 甲申", "丁巳 戊申 甲辰 乙丑", "戊午 辛酉 癸未 戊午", "己未 甲戌 辛酉 己亥", "庚申 丁亥 丙戌 壬辰", "辛酉 庚子 甲子 癸酉", "壬戌 乙巳 戊戌 丁巳", "癸亥 戊午 丁丑 庚戌", "甲子 辛未 丙辰 辛卯", "乙丑 甲申 庚辰 甲申", "丙寅 丁酉 己未 乙丑", "丁卯 庚戌 丁酉 丙午", "戊辰 癸亥 丁丑 辛亥", "己巳 丙子 乙卯 庚辰", "己巳 丁丑 甲戌 癸酉", "辛未 庚寅 癸丑 甲寅", "壬申 癸卯 庚寅 癸未", "癸酉 丙辰 己巳 甲子", "甲戌 癸酉 庚戌 甲申", "乙亥 丙戌 癸酉 癸丑", "丙子 己亥 癸丑 戊午", "丁丑 壬子 辛卯 己亥", "丁丑 癸丑 乙丑 庚辰", "己卯 丙寅 甲辰 癸酉", "庚辰 己卯 丙寅 庚寅", "辛巳 壬辰 乙巳 癸未", "壬午 乙巳 癸未 壬子", "癸未 戊午 壬戌 乙巳", "甲申 辛未 辛丑 戊戌", "乙酉 甲申 乙丑 己卯"];
+const elements = {wood:"木",fire:"火",earth:"土",metal:"金",water:"水"};
+const reasons = {strength:"旺衰",pattern:"格局",climate:"調候",mediation:"通關",exceptional:"外格",conflict:"取法分歧",insufficient:"資料不足"};
+const grades={effective:"有力",limited:"受限",blocked:"受阻",missing:"缺位",none:"不適用",review:"待核"};
+const layerOptions={
+ strength:["旺衰",{strong:"偏強",weak:"偏弱",balanced:"中和",review:"待核"}],
+ pattern:["格局",{"正官":"正官","七杀":"七殺","正财":"正財","偏财":"偏財","食神":"食神","伤官":"傷官","正印":"正印","偏印":"偏印","建禄":"建祿","阳刃":"陽刃","月劫":"月劫","月比":"月比",unresolved:"未定",blocked:"受阻",exceptional:"外格另查"}],
+ climate:["調候首干",{...Object.fromEntries([..."甲乙丙丁戊己庚辛壬癸"].map(x=>[x,x])),review:"待核"}],
+ transformation:["是否有合化成立",{yes:"有",no:"無",review:"有爭議"}],
+ pressure:["主要失衡",{authority:"官殺重",wealth:"財重",output:"食傷重",peers:"比劫重",resource:"印重",none:"無",tie:"並重",review:"待核"}],
+ actor:["主要制化位置",{"year.stem":"年干","year.branch":"年支","month.stem":"月干","month.branch":"月支","day.branch":"日支","hour.stem":"時干","hour.branch":"時支",none:"未見或不適用",review:"待核"}],
+ reach:["該處制化效力",grades],bridge:["兩強通關",grades]
+};
+const el = id => document.getElementById(id);
+const who = el("who"),save = el("save"),list = el("list");
+for(let i=1;i<=20;i++){const id="pro-"+String(i).padStart(2,"0");who.add(new Option(id,id))}
+const states = charts.map(pillars=>({pillars,decision:null,primary:null,alternatives:[],reasons:[]}));
+function progress(){
+  const total=states.filter(row=>row.decision).length;
+  el("progress").value=total;el("count").textContent=total+" / "+charts.length;
+  save.disabled=!who.value||!total;
+}
+function sheet(){return {schema:"yongshen-blind-v1",reviewer:{kind:"professional_self_reported",id:who.value},cases:states}}
+states.forEach((row,i)=>{
+  const card=document.createElement("section");
+  card.innerHTML='<div><small>命例 '+String(i+1).padStart(2,"0")+'</small><b>'+row.pillars+'</b></div>'+
+    '<label>首選<select><option value="">未判讀</option></select></label>'+
+    '<label>次選<select disabled><option value="">無</option></select></label>'+
+    '<fieldset disabled><legend>判斷依據</legend></fieldset>';
+  const [first,second]=card.querySelectorAll("select"), group=card.querySelector("fieldset");
+  for(const [k,v] of Object.entries(elements)){first.add(new Option(v,k));second.add(new Option(v,k))}
+  first.add(new Option("暫緩","defer"));
+  for(const [k,v] of Object.entries(reasons)){
+    const label=document.createElement("label"),box=document.createElement("input");
+    box.type="checkbox";box.value=k;label.append(box,v);group.append(label)
+  }
+  const detail=document.createElement("details");
+  detail.innerHTML="<summary>分層覆核（選填）</summary><div class=layers></div>";
+  row.layers={};
+  for(const [key,[title,choices]] of Object.entries(layerOptions)){
+    const label=document.createElement("label"),select=document.createElement("select");
+    select.add(new Option("未標註",""));select.disabled=true;
+    for(const [value,name] of Object.entries(choices))select.add(new Option(name,value));
+    select.onchange=()=>{if(select.value)row.layers[key]=select.value;else delete row.layers[key]};
+    label.append(title,select);detail.lastChild.append(label)
+  }
+  card.append(detail);
+  card.onchange=event=>{
+    if(event.target===first){second.value="";for(const box of group.querySelectorAll("input"))box.checked=false}
+    row.decision=first.value==="defer"?"defer":first.value?"select":null;
+    row.primary=row.decision==="select"?first.value:null;
+    for(const input of detail.querySelectorAll("select")){
+      input.disabled=!row.decision;if(!row.decision){input.value="";row.layers={}}
+    }
+    group.disabled=!row.decision;second.disabled=!row.primary;
+    for(const option of second.options)option.disabled=option.value===row.primary;
+    row.alternatives=row.primary&&second.value?[second.value]:[];
+    row.reasons=Array.from(group.querySelectorAll("input:checked"),b=>b.value);
+    card.classList.toggle("done",!!row.decision);progress()
+  };
+  list.append(card)
+});
+who.onchange=progress;progress();
+save.onclick=()=>{
+  const data=new Blob([JSON.stringify(sheet(),null,2)],{type:"application/json"});
+  const link=document.createElement("a");link.href=URL.createObjectURL(data);
+  link.download="yongshen-"+who.value+".json";link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)
+};
+</script></html>

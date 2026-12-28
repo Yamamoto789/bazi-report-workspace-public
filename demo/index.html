@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>八字研判室 · 原局與歲運</title>
+<meta name="description" content="切換五組合成命盤、大運和流年，逐項查看合化、流通、病藥與用神的變化。">
+<link rel="stylesheet" href="style.css">
+<script defer src="cases.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<header><div class="bar"><div class="brand"><b aria-hidden="true">八<br>字</b>研判室</div>
+<div class="meta">原局與歲運 <span id="version"></span></div>
+<a href="https://github.com/Yamamoto789/bazi-report-workspace-public" target="_blank" rel="noopener">GitHub</a></div></header>
+<main>
+<div class="intro"><div><h1>歲運如何影響用神？</h1><p>選一組合成命盤，切換大運與流年，查看哪一條制化路徑發生改變。</p></div>
+<label>切換命例<select id="sample"></select></label></div>
+<div class="grid">
+<section class="chart"><div class="top"><h2>四柱命盤</h2><span id="strength"></span></div>
+<div id="pillars"></div><div class="key" id="key"></div></section>
+<section class="result" aria-live="polite"><div class="top"><h2>用神取捨</h2><span id="status"></span></div>
+<div id="reading"></div><p id="reason"></p><small id="range"></small></section>
+</div>
+<section class="timeline"><div class="top"><h2>大運</h2><small>選擇一柱，查看整步大運</small></div>
+<div id="cycles" class="options"></div><div class="top"><h2>流年</h2><small>交運年分段顯示，重按已選年份可取消</small></div>
+<div id="years" class="options"></div></section>
+<section class="evidence"><div class="top"><h2>判斷依據</h2><small id="scope"></small></div>
+<nav aria-label="判斷依據"><button data-tab="relief">病藥取用</button><button data-tab="flow">流通變化</button><button data-tab="transform">干支合化</button></nav>
+<div id="detail"></div></section>
+<footer>本頁採用引擎預先計算的合成資料，無需填寫出生資訊。僅供文化研究與規則覆核，當期方向不代表補益建議。</footer>
+</main>
+</body></html>

@@ -36,3 +36,6 @@ secondaryBackgroundColor = "#221C13"
 textColor = "#EDE4D2"
 borderColor = "#463A28"
 primaryColor = "#DA6349"
+
+[server]
+address = "127.0.0.1"

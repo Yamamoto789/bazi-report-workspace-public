@@ -45,29 +45,26 @@ try {
         Install-Requirements
     }
 
-    & $pythonPath -c "import streamlit, lunar_python, reportlab, requests" 2>$null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host "[Repair] Missing dependencies detected." -ForegroundColor Yellow
-        Install-Requirements
-    }
+    $verify = @"
+import sys
+from importlib.metadata import version
+from pathlib import Path
+if sys.version_info < (3, 11):
+    print('unsupported')
+else:
+    try:
+        pins = (line.split('==') for line in Path('requirements.txt').read_text().splitlines() if '==' in line)
+        print('ok' if all(version(pkg) == wanted for pkg, wanted in pins) else 'repair')
+    except ModuleNotFoundError:
+        print('repair')
+"@
+    $state = & $pythonPath -c $verify
+    if ($state -eq "unsupported") { throw "Python 3.11 or newer is required." }
+    if ($state -ne "ok") { Install-Requirements }
+    Invoke-Checked -Program $pythonPath -Arguments @("-c", "import streamlit, lunar_python, reportlab, requests, tzdata")
 
     if ($Check) {
         Write-Host "[OK] Python environment and required packages are ready." -ForegroundColor Green
-        exit 0
-    }
-
-    $isCurrentApp = $false
-    try {
-        $health = Invoke-WebRequest -UseBasicParsing -Uri "$appUrl/_stcore/health" -TimeoutSec 2
-        $isCurrentApp = $health.StatusCode -eq 200 -and $health.Content.Trim() -eq "ok"
-    }
-    catch {
-        $isCurrentApp = $false
-    }
-
-    if ($isCurrentApp) {
-        Write-Host "[Already running] Opening the existing page..." -ForegroundColor Green
-        Start-Process $appUrl
         exit 0
     }
 

@@ -62,3 +62,22 @@ def test_no_books(monkeypatch):
     assert empty.catalog() == []
     assert empty.reference("论用神") is None
     assert "unavailable" in rules.classical_risk_section({}, [], "English", "unfiltered")
+
+
+def test_font_embedded_and_long_note_flows_across_pages():
+    from io import BytesIO
+    from pypdf import PdfReader
+
+    pdf = draft_to_pdf("# 測試\n\n**执业者审核备注:** " + "安" * 2500 + "\n\n## 一、中文\n- 測試")
+    pages = PdfReader(BytesIO(pdf)).pages
+    assert len(pages) > 1
+    text = "".join(page.extract_text() for page in pages)
+    assert "測試" in text and text.count("安") == 2500
+    fonts = [f.get_object() for page in pages for f in page["/Resources"]["/Font"].values()
+             if f.get_object()["/Subtype"] == "/TrueType"]
+    assert fonts and all(font["/FontDescriptor"]["/FontFile2"].get_data() for font in fonts)
+
+
+def test_unsupported_pdf_character_is_reported():
+    with pytest.raises(ValueError, match="U\\+1F680"):
+        draft_to_pdf("# 🚀")

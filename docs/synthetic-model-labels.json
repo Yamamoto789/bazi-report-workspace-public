@@ -1,0 +1,113 @@
+[
+  {
+    "pillars": "甲寅 丁卯 甲辰 乙亥",
+    "expected": {
+      "strength": "strong",
+      "exceptional": "曲直"
+    }
+  },
+  {
+    "pillars": "庚申 辛酉 丁酉 庚申",
+    "expected": {
+      "strength": "weak",
+      "exceptional": "从财",
+      "elements": [
+        "metal"
+      ]
+    }
+  },
+  {
+    "pillars": "丙午 己未 甲午 丁巳",
+    "expected": {
+      "strength": "weak",
+      "exceptional": "甲己化土"
+    }
+  },
+  {
+    "pillars": "壬申 庚申 乙卯 壬辰",
+    "expected": {
+      "strength": "weak",
+      "exceptional": null,
+      "elements": [
+        "water"
+      ]
+    }
+  },
+  {
+    "pillars": "辛未 丁酉 甲子 癸酉",
+    "expected": {
+      "strength": "weak",
+      "exceptional": null,
+      "elements": [
+        "water"
+      ]
+    }
+  },
+  {
+    "pillars": "壬子 癸亥 壬辰 庚申",
+    "expected": {
+      "strength": "strong",
+      "exceptional": "润下",
+      "elements": [
+        "water"
+      ]
+    }
+  },
+  {
+    "pillars": "丙午 壬子 丙午 壬子",
+    "expected": {
+      "strength": "review",
+      "exceptional": null,
+      "elements": [
+        "wood"
+      ]
+    }
+  },
+  {
+    "pillars": "戊辰 丙辰 戊戌 己未",
+    "expected": {
+      "strength": "strong",
+      "exceptional": "稼穑",
+      "elements": [
+        "earth"
+      ]
+    }
+  },
+  {
+    "pillars": "甲子 乙亥 甲午 丁卯",
+    "expected": {
+      "strength": "strong",
+      "exceptional": null,
+      "elements": [
+        "fire"
+      ]
+    }
+  },
+  {
+    "pillars": "丙寅 壬子 丁亥 庚子",
+    "expected": {
+      "strength": "weak",
+      "exceptional": null,
+      "elements": [
+        "wood"
+      ]
+    }
+  },
+  {
+    "pillars": "乙酉 丙戌 戊寅 己未",
+    "expected": {
+      "strength": "strong",
+      "exceptional": null
+    }
+  },
+  {
+    "pillars": "辛未 戊戌 癸酉 壬子",
+    "expected": {
+      "strength": "balanced",
+      "exceptional": null,
+      "elements": [
+        "metal"
+      ]
+    }
+  }
+]

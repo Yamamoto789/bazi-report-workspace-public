@@ -96,6 +96,7 @@ def test_dayun_cascade_appends_luck_cards():
     blobs = " ".join(str(m.value) for m in at.markdown)
     for label in ("大运", "流年", "流月", "流日"):
         assert label in blobs
+    assert "所选岁运取用" in blobs
     assert "运势 · 地支" in blobs               # luck relation lines appear
     # four selected luck pillars appended as cards (natal 4 + 4 luck = 8)
     assert blobs.count("pillar-card luck") == 4
@@ -104,7 +105,16 @@ def test_dayun_cascade_appends_luck_cards():
 def test_findings_panel_rendered():
     at = _app()
     blobs = " ".join(str(m.value) for m in at.markdown)
-    assert "R-DM-01" in blobs  # findings table on the chart tab
+    for key in ("R-DM-01", "R-PT-01", "R-FAV-01", "旺衰依据", "格局与成破", "用神取舍",
+                "分日司令", "各干根气与制化", "干支合化", "寒暖与燥湿", "五行流通", "病药取用", "五行喜忌"):
+        assert key in blobs
+    at.radio(key="ui_lang").set_value("English").run()
+    assert not at.exception
+    blobs = " ".join(str(m.value) for m in at.markdown)
+    for heading in ("Strength evidence", "Pattern checks", "Element selection",
+                    "Monthly command", "Root and stem checks", "Combination review", "Seasonal checks", "Elemental flow",
+                    "Imbalance and remedies", "Conditional element roles"):
+        assert heading in blobs
 
 
 def test_ai_expander_unconfigured_state(monkeypatch):
@@ -121,9 +131,10 @@ def test_version_matrix_generates_three_safe_detailed_versions():
     at = _app()
     at.text_input(key="client_name").set_value("测试客户A")
     at.radio(key="report_lang").set_value("中文")
-    at.selectbox(key="report_audience").set_value("client")
-    at.selectbox(key="classical_mode").set_value("unfiltered")
-    at.run()
+    at.selectbox(key="report_audience").set_value("internal").run()
+    at.selectbox(key="classical_mode").set_value("unfiltered").run()
+    at.selectbox(key="report_audience").set_value("client").run()
+    assert at.session_state["classical_mode"] == "guarded"
     _click_button(at, "🧩 生成安全版本矩阵(3 版)")
     versions = at.session_state["versions"]
     assert len(versions) == 3
@@ -154,9 +165,9 @@ def test_detailed_internal_includes_dayun_walkthrough():
     at = _app()
     at.text_input(key="client_name").set_value("测试客户A")
     at.radio(key="report_lang").set_value("中文")
-    at.selectbox(key="classical_mode").set_value("guarded")
-    at.run()
-    _click_button(at, "生成客户报告")
+    at.selectbox(key="report_audience").set_value("internal").run()
+    at.selectbox(key="classical_mode").set_value("guarded").run()
+    _click_button(at, "生成内部草稿")
     draft = at.session_state["draft_text"]
     assert "大运详解" in draft
     assert "限制器已开启" in draft
@@ -176,8 +187,8 @@ def test_approve_then_pdf_path_renders():
     at.run()
     _click_button(at, "生成客户报告")
     _click_button(at, "✅ 审批报告")
-    # With approval set, the export tab builds the real PDF bytes during the
-    # rerun; any reportlab failure would surface as an exception here.
+    assert len(at.get("download_button")) == 3
+    assert at.session_state["pdf_cache"][1].startswith(b"%PDF")
     assert not at.exception
     assert at.session_state["approved_hash"] is not None
 
@@ -199,3 +210,22 @@ def test_english_draft_without_books():
     _click_button(at, "生成客户报告")
     assert not at.exception
     assert "Bazi Consultation Report" in at.session_state["draft_text"]
+
+
+def test_case_review_upload_is_isolated_from_client_drafts():
+    at = _app()
+    assert not at.get("download_button")
+    at.toggle(key="show_blind_review").set_value(True).run()
+    assert not at.main.get("download_button")
+    assert "36" in at.sidebar.get("download_button")[0].label
+    sheet = Path("docs/validation-model-24.json").read_bytes()
+    at.get("file_uploader")[0].upload("one.json", sheet, "application/json").run()
+    assert not at.exception and not at.error
+    assert "单份比对" in at.sidebar.info[0].value
+    assert len(at.sidebar.get("download_button")) == 2
+    assert not at.session_state["draft_text"]
+    at.get("file_uploader")[0].set_value([
+        ("one.json", sheet, "application/json"), ("two.json", sheet, "application/json")
+    ]).run()
+    assert not at.exception and at.error
+    assert len(at.sidebar.get("download_button")) == 1
