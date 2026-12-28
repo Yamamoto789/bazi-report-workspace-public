@@ -9,6 +9,7 @@ import re
 
 from bazi_agent import _t
 from bazi_arbitration import arbitrate
+from bazi_conclusion import conclude
 from bazi_core import analyze_core
 from bazi_decision import decision_lines
 from bazi_engine import calculate_bazi, ENGINE_VERSION
@@ -39,6 +40,9 @@ def audit(*, full=False):
         decision = core["yongshen"]["decision"]
         ruling = arbitrate(chart, core)
         relation = ruling["engine"]["relation"]
+        final = conclude(ruling)
+        if relation == "different":
+            assert final["primary"] is None
         counts[relation] += 1
         if i not in COHORT:
             if relation == "different":
@@ -47,7 +51,7 @@ def audit(*, full=False):
         command = chart["meta"]["month_command"]
         rows.append(dict(id=f"D{i:04}", pillars=" ".join(p["ganzhi"] for p in chart["pillars"].values()),
                          command=command.get("stem") or "未知", split="test" if i in HOLDOUT else "fit",
-                         relation=relation, baseline=decision["primary"] or "defer", tier=decision["tier"],
+                         relation=relation, conclusion=final, baseline=decision["primary"] or "defer", tier=decision["tier"],
                          reasons=decision["reasons"], explanation=[_t(line) for line in decision_lines(decision,"中文")],
                          method=ruling["method"], status=ruling["status"], candidates=ruling["elements"],
                          ruling=ruling["summary"], assessments=[a["reason"] for a in ruling["assessments"]],

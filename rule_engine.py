@@ -38,10 +38,11 @@ from bazi_engine import (CONTROLS as CTRL, GENERATES as GEN, TEN_GOD_CATEGORY, T
 from knowledge_base import get_kb
 from bazi_core import analyze_core
 from bazi_pattern import pattern_lines
-from bazi_decision import summary as decision_summary, WHY
+from bazi_conclusion import describe, comparison, conclude
+from bazi_arbitration import arbitrate
 from bazi_strength import REASONS
 from bazi_structure import hidden_positions
-from bazi_yongshen import LIMITS, yongshen_lines
+from bazi_yongshen import yongshen_lines
 
 ELEM_ZH = {"wood": "木", "fire": "火", "earth": "土", "metal": "金", "water": "水"}
 ELEM_EN = {"wood": "Wood", "fire": "Fire", "earth": "Earth",
@@ -201,9 +202,10 @@ def _core_findings(chart: dict, core: dict) -> tuple[dict, dict, dict]:
     stem, element = chart["day_master"]["stem"], chart["day_master"]["element"]
     common = dict(source=None, review_state="needs_practitioner_review",
                   review_note="内置分析口径，须结合月令、通根、透干与会合复核。")
+    final = conclude(arbitrate(chart, core))
     dm = dict(common, rule_id="R-DM-01", code="day_master_" + strength["status"],
               strength="low" if strength["review_reasons"] or strength.get("second_pass") else "medium",
-              structure=core["structure"], core=core,
+              structure=core["structure"], core=dict(core, conclusion=final), conclusion=final,
               params=dict(day_stem=stem, element=element, supporters=n, total=total,
                           in_command=strength["in_season"]),
               evidence=[
@@ -219,13 +221,12 @@ def _core_findings(chart: dict, core: dict) -> tuple[dict, dict, dict]:
                            strength="medium" if pattern["status"] == "supported" else "low",
                            assessment=pattern, params={"status": pattern["status"]},
                            evidence=[v["god"] for v in pattern["candidates"]])
-    basis = useful["basis"] if useful["status"] == "candidate" else "review"
-    if useful["review_reasons"] == ["balanced"]:
-        basis = "balanced"
+    eligible = [final["primary"]] if (final["status"] == "agreed" and
+                                      final["primary"] in useful["elements"]) else []
     favorable = dict(common, rule_id="R-FAV-01", code="favorable_elements",
-                     strength="medium" if useful["elements"] else "low",
-                     assessment=useful, params=dict(basis=basis, elements=useful["elements"]),
-                     evidence=[f"basis_{dm['code']}", *[f"favor_{e}" for e in useful["elements"]]])
+                     strength="medium" if eligible else "low", conclusion=final,
+                     assessment=useful, params=dict(basis=useful["basis"] if eligible else "review", elements=eligible),
+                     evidence=[f"basis_{dm['code']}", *[f"favor_{e}" for e in eligible]])
     return dm, pattern_finding, favorable
 
 
@@ -668,14 +669,6 @@ TEMPLATES: dict[str, dict[str, dict[str, str]]] = {
         "zh": {"children": "子女星（{cat_zh}）藏于{hidden_zh}，仅记录其位置。({rule})"},
         "en": {"children": "The children indicator ({cat_en}) occurs in {hidden_en}. This only records its position. ({rule})"},
     },
-    "favorable_conditional": {
-        "zh": {"guidance": "{choice_zh}。{why_zh}。此方向有待复核，不据此补益。({rule})"},
-        "en": {"guidance": "{choice_en}. {why_en}. Subject to review. No reinforcement is advised. ({rule})"},
-    },
-    "favorable_review": {
-        "zh": {"guidance": "{review_zh}，暂不按一般扶抑法指定喜用。({rule})"},
-        "en": {"guidance": "{review_en}. No preferred element is assigned. ({rule})"},
-    },
     "day_master_strong": {
         "zh": {"personality": "日主{day_stem}{el_zh}，{imagery_zh}。{season_zh}，明见生扶 {supporters}/{total} 处，结合通根初判偏强。({rule})"},
         "en": {"personality": "The day master {day_stem} ({el_en}) is {imagery_en}. It appears strong when roots, season ({season_en}) and {supporters}/{total} supporting positions are considered together. ({rule})"},
@@ -789,16 +782,8 @@ TEMPLATES: dict[str, dict[str, dict[str, str]]] = {
         "en": {"marriage": "The spouse palace holds resource stars: a caring, sheltering partner — nurture trust and a sense of safety. ({rule})"},
     },
     "favorable_elements": {
-        "zh": {
-            "guidance": "{selection_zh}结合扶抑（{basis_zh}），候选为「{els_zh}」。仍须结合全局复核。({rule})",
-        },
-        "en": {
-            "guidance": "{selection_en}Balance ({basis_en}) and pattern checks suggest {els_en} for review. No final useful element is assigned. ({rule})",
-        },
-    },
-    "favorable_balanced": {
-        "zh": {"guidance": "日主初判中和，单凭旺衰无法指定喜用。({rule})"},
-        "en": {"guidance": "The day master appears balanced. Strength alone gives no element preference. ({rule})"},
+        "zh": {"guidance": "{selection_zh}{choice_zh}。{limit_zh}({rule})"},
+        "en": {"guidance": "{selection_en}{choice_en}. {limit_en}({rule})"},
     },
     "current_luck_cycle": {
         "zh": {"guidance": "当前大运 {ganzhi}({span_zh},{ten_god}):此阶段的主题多与{cat_zh}相关,规划节奏时可作参考。({rule})"},
@@ -904,11 +889,6 @@ TITLES = {
     "children_star_faint": {"zh": "子女星不显", "en": "Children star faint"},
 }
 
-BASIS_ZH = {"review": "待复核", "strong": "偏强，核克泄耗", "weak": "偏弱，核生扶", "balanced": "中和顺势"}
-BASIS_EN = {"review": "review", "strong": "strong, check control and expenditure",
-            "weak": "light, check resources and peers",
-            "balanced": "balanced — follow the flow"}
-
 # Seasonal wording must match the month_branch evidence, which is independent of
 # the overall verdict: a chart can be strong out of season or weak in season.
 SEASON_ZH = {("day_master_strong", True): "月令得令、生扶充足",
@@ -989,16 +969,11 @@ def _display(f: dict) -> dict:
     if f["code"] == "day_master_review":
         d["reason_zh"], d["reason_en"] = REASONS[f["core"]["strength"]["reason"]]
     if f["code"] == "favorable_elements":
-        decision = f["assessment"]["decision"]
-        if decision["tier"] == "provisional":
-            zh, en = WHY[decision["reasons"][0]]
-            d.update(choice_zh=decision_summary(decision, "中文"), choice_en=decision_summary(decision, "English"),
-                     why_zh=zh, why_en=en)
-    if f["code"] == "favorable_elements" and p["basis"] == "review":
-        reasons = [LIMITS[k] for k in f["assessment"]["review_reasons"]]
-        d["review_zh"] = "，".join(pair[0] for pair in reasons)
-        d["review_en"] = ". ".join(pair[1] for pair in reasons)
-    if f["code"] == "favorable_elements" and p["elements"]:
+        final = f["conclusion"]
+        d.update(choice_zh=describe(final), choice_en=describe(final, "English"),
+                 limit_zh="", limit_en="")
+        if not p["elements"]:
+            d.update(limit_zh="暂不按一般扶抑法指定喜用，不据此补益。", limit_en="No reinforcement is advised. ")
         y = f["assessment"]
         d.update(selection_zh="", selection_en="")
         if y.get("selection") == "peer":
@@ -1082,14 +1057,6 @@ def _display(f: dict) -> dict:
                      else f"{p['start_date']} to {p['last_day']}"))
     if "ten_god" in p:
         d.update(ten_god_en=TEN_GOD_EN_SHORT.get(p["ten_god"], p["ten_god"]))
-    if "basis" in p:
-        d.update(basis_zh=BASIS_ZH[p["basis"]], basis_en=BASIS_EN[p["basis"]])
-    if "elements" in p:
-        els = p["elements"]
-        d.update(
-            els_zh="、".join(ELEM_ZH[e] for e in els),
-            els_en=" and ".join(ELEM_EN[e] for e in els),
-        )
     if "relations" in p:
         d["relations_zh"] = "、".join(p["relations"]) or "无明显关系"
         d["relations_en"] = ", ".join(p["relations"]) or "no major relation"
@@ -1099,14 +1066,6 @@ def _display(f: dict) -> dict:
 def _title(f: dict, lkey: str) -> str:
     title = TITLES.get(f["code"], {}).get(lkey, f["code"])
     return title.format(**_display(f))
-
-
-def _preference_template(f):
-    if f["assessment"]["decision"]["tier"] == "provisional":
-        return "favorable_conditional"
-    if f["params"]["elements"]:
-        return "favorable_elements"
-    return "favorable_review" if f["params"]["basis"] == "review" else "favorable_balanced"
 
 
 def render_sections(findings: list[dict], lang: str) -> dict[str, str]:
@@ -1119,8 +1078,6 @@ def render_sections(findings: list[dict], lang: str) -> dict[str, str]:
     pending: dict[str, list[str]] = {s: [] for s in SECTIONS}
     for f in findings:
         code = f["code"]
-        if code == "favorable_elements":
-            code = _preference_template(f)
         tpl = TEMPLATES.get(code)
         if not tpl:
             continue
@@ -1167,8 +1124,6 @@ def brief_points(findings: list[dict], lang: str, limit: int = 4) -> list[str]:
     points = []
     for f in sorted(findings, key=lambda x: _STRENGTH_ORDER[x["strength"]]):
         code = f["code"]
-        if code == "favorable_elements":
-            code = _preference_template(f)
         tpl = TEMPLATES.get(code)
         if not tpl or f.get("provisional"):
             continue
@@ -1341,7 +1296,8 @@ def findings_table(findings: list[dict], ui_lang: str = "zh") -> list[dict]:
         if f["code"] == "pattern_assessment":
             evidence = " · ".join(pattern_lines(f["assessment"], "中文" if lkey == "zh" else "English"))
         elif f["code"] == "favorable_elements":
-            evidence = " · ".join(yongshen_lines(f["assessment"], "中文" if lkey == "zh" else "English"))
+            lang = "中文" if lkey == "zh" else "English"
+            evidence = comparison(f["conclusion"], lang) + " · " + " · ".join(yongshen_lines(f["assessment"], lang))
         elif lkey == "zh":
             evidence = "、".join(evidence_zh(t) for t in f["evidence"])
         else:

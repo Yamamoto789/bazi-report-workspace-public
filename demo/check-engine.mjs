@@ -59,8 +59,13 @@ const chats = [
   {...base,question:"未來9999999999999999999年呢？"},
   {sample:32,question:"原局四法比較"},
   {sample:13,question:"多流派有分歧嗎？"},
-  {sample:2,question:"哪一法優先？"},
-  {sample:1,question:"2014 年四法哪一法優先？"}
+  {sample:22,question:"哪一法優先？"},
+  {sample:1,question:"2014 年四法哪一法優先？"},
+  {sample:2,question:"丙戌大運"},
+  {sample:2,question:"用神呢？"},
+  {sample:2,question:"九十九歲呢？"},
+  {sample:2,question:"2001年流年"},
+  {date:"1999-03-06",time:"09:02",zone:"Asia/Shanghai",gender:"Male",sect:2,question:"用神"}
 ];
 let history=[];
 for (const [n,input] of chats.entries()){
@@ -75,14 +80,19 @@ for (const [n,input] of chats.entries()){
   assert.ok(turn.answer && turn.tools.length && !turn.citations.length);
   if(n===2) assert.ok(turn.tools.includes("audit") && turn.year===2002);
   if(n===4) assert.equal(turn.years.length,10);
+  if(n===9||n===10) assert.deepEqual(turn.segments,[[2,null]]);
+  if(n===11) assert.deepEqual(turn.segments,[]);
+  if(n===12) assert.ok(turn.headline.includes("各段判斷不同"));
+  if(n===13) assert.equal(turn.conclusion.reason,"jie_edge");
   if(n===8) {
     assert.equal(turn.period_schools.length,2);
     assert.equal(turn.period_schools[0].end,turn.period_schools[1].start);
-    assert.equal(turn.sections[0].title,"歲運四法");
+    assert.equal(turn.sections[0].title,"歲運分段");
   }
   if(n===7) {
     assert.equal(turn.sections[0].title,"分歧裁決");
     assert.equal(turn.arbitration.engine.relation,"different");
+    assert.equal(turn.conclusion.primary,null);
   }
   if(n===5||n===6) {
     assert.equal(turn.schools.status,n===5?"divergent":"partial");

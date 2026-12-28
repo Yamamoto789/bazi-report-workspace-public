@@ -18,7 +18,7 @@ def chart_for(index):
 
 
 # Only the public rules and the view adapter may enter the browser package.
-MODULES = """bazi_agent bazi_arbitration bazi_climate bazi_command bazi_core bazi_decision bazi_engine bazi_exceptional
+MODULES = """bazi_agent bazi_arbitration bazi_climate bazi_command bazi_conclusion bazi_core bazi_decision bazi_engine bazi_exceptional
 bazi_flow bazi_forces bazi_interactions bazi_pattern bazi_peer bazi_period bazi_remedy
 bazi_period_schools bazi_roles bazi_schools bazi_strength bazi_structure bazi_transform bazi_yongshen solar_clock web_chart""".split()
 

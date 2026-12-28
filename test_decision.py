@@ -74,8 +74,8 @@ def test_incomplete_charts_produce_no_decision_or_secondary_choices():
 
 
 @pytest.mark.parametrize("lang,heading,warning,forbidden", [
-    ("中文", "条件性首选", "不据此补益", "温和补益"),
-    ("English", "Conditional preference", "No reinforcement is advised", "gently reinforced"),
+    ("中文", "條件性候選", "不据此补益", "温和补益"),
+    ("English", "Conditional candidate", "No reinforcement is advised", "gently reinforced"),
 ])
 def test_conditional_decision_survives_real_pdf_without_authorising_supplements(lang, heading, warning, forbidden):
     day, clock = dt.date(1940, 2, 8), dt.time(2, 17)

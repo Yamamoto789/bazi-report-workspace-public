@@ -2,7 +2,8 @@
 import datetime as dt
 
 from bazi_core import core_sections
-from bazi_period import period_lines, period_on
+from bazi_period import period_indices_on
+from bazi_conclusion import describe, period_assessment, period_summary
 from rule_engine import (CLASSICAL_MODES, analyze, classical_risk_section, dayun_details,
                          render_sections, source_appendix, source_details, strip_rule_ids)
 
@@ -308,12 +309,14 @@ def _render_draft(client, lang, generated_at, chart, audience, classical_mode,
             overview += ("\n- 初步解读：" if zh else "\n- Initial reading: ") + answer
     if dm_line:
         overview += "\n" + dm_line
+    if dm and (audience == "internal" or dm.get("provisional")):
+        overview += ("\n- 原局用神：" if zh else "\n- Natal selection · ") + describe(dm["conclusion"], lang)
     if dm and audience == "internal":
         for heading, lines in core_sections(dm["core"], lang):
             overview += f"\n\n### {heading}" + "".join("\n- " + line for line in lines)
-        period = period_on(chart, dm["core"], as_of)
+        period, _, final = period_assessment(chart, dm["core"], period_indices_on(chart, as_of))
         heading = "报告当期岁运取用" if zh else "Period assessment at report date"
-        overview += f"\n\n### {heading}" + "".join("\n- " + line for line in period_lines(period, lang))
+        overview += f"\n\n### {heading}" + "".join("\n- " + line for line in period_summary(period, final, lang))
     sections = [("overview", overview)]
     for key in ("personality", "wealth", "marriage", "family_origin",
                 "career", "children", "guidance"):

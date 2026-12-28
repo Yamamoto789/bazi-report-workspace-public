@@ -54,11 +54,19 @@ def core_sections(core, lang):
         sections.append(("禄刃与月劫" if zh else "Peer months", peer))
     if exceptional:
         sections.append(("外格核查" if zh else "Exceptional configurations", exceptional))
+    selection = yongshen_lines(core["yongshen"], lang)
+    roles = role_lines(core["roles"], lang)
+    if final := core.get("conclusion"):
+        from bazi_conclusion import comparison
+        selection[0] = comparison(final, lang)
+        if final["status"] != "agreed":
+            roles = ["取用尚未确定，暂不推定喜忌。" if zh else
+                     "Element roles are deferred until the selection is settled."]
     return sections + [
         ("寒暖与燥湿" if zh else "Seasonal checks", climate_lines(core["climate"], lang)),
         ("干支合化" if zh else "Combination review", transform_lines(core["transform"], lang)),
         ("五行流通" if zh else "Elemental flow", flow_lines(core["flow"], lang)),
         ("病药取用" if zh else "Imbalance and remedies", remedy_lines(core["yongshen"]["remedy"], lang)),
-        ("用神取舍" if zh else "Element selection", yongshen_lines(core["yongshen"], lang)),
-        ("五行喜忌" if zh else "Conditional element roles", role_lines(core["roles"], lang)),
+        ("用神取舍依据（既有取用）" if zh else "Element selection evidence (original assessment)", selection),
+        ("五行喜忌（条件分析）" if zh else "Conditional element roles", roles),
     ]

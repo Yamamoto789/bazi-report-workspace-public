@@ -19,9 +19,9 @@ from pdf_export import draft_to_pdf
 from report_renderer import draft_to_html_document, draft_to_html_fragment
 from rule_engine import CLASSICAL_MODES, analyze, findings_table
 from bazi_core import core_sections
-from bazi_period import analyze_period, period_lines, period_indices_on
+from bazi_period import period_indices_on
 from bazi_transform import transform_lines
-from bazi_decision import summary as decision_summary
+from bazi_conclusion import describe, period_assessment, period_summary
 from cycle_periods import months_in_cycle, days_in_cycle
 from report_builder import (APP_TITLE, AUDIENCES, ELEMENTS, ELEMENT_ORDER, build_drafts,
                             effective_classical_mode, verify_report, FOCUS_QUESTIONS, focus_reading)
@@ -1760,9 +1760,9 @@ with tab_chart:
         render_pillar_cards(chart_data, luck_chain)
         render_relations(chart_data, luck_chain)
         dm = next(f for f in findings if f["rule_id"] == "R-DM-01")
-        selection = dm["core"]["yongshen"]["decision"]
-        st.markdown(tr("**用神取舍**　", "**Element selection**　") + decision_summary(selection, s.ui_lang))
-        if selection["tier"] == "provisional":
+        selection = dm["conclusion"]
+        st.markdown(tr("**用神取舍**　", "**Element selection**　") + describe(selection, s.ui_lang))
+        if selection["status"] == "conditional":
             st.caption(tr("须先核实成立条件，不据此补益。", "Confirm the underlying conditions before drawing any conclusion."))
         with st.expander(tr("旺衰、格局与用神 · 核对依据", "Strength, pattern and element selection")):
             for heading, lines in core_sections(dm["core"], s.ui_lang):
@@ -1784,9 +1784,8 @@ with tab_chart:
                 today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
                 segment = period_indices_on(chart_data, today)
                 period_title = tr("当前岁运取用", "Current period assessment")
-            period = (analyze_period(chart_data, dm["core"], *segment) if segment is not None else
-                      dict(status="withheld", reason="outside_range", primary=None))
-            lines = period_lines(period, s.ui_lang)
+            period, dynamic, final = period_assessment(chart_data, dm["core"], segment)
+            lines = period_summary(period, final, s.ui_lang)
             st.markdown(f"**{period_title}**　{lines[0]}")
             if period["status"] != "withheld":
                 st.write(lines[2])
@@ -1795,11 +1794,9 @@ with tab_chart:
                                   "Decade and year only. Internal reports use the generation date."))
                     for line in [lines[1], *lines[3:], *transform_lines(period["transform"], s.ui_lang)]:
                         st.write(line)
-            if segment is not None:
-                from bazi_period_schools import analyze_period_schools
-                dynamic = analyze_period_schools(chart_data, dm["core"], *segment, period=period)
+            if dynamic:
                 with st.expander(tr("歲運四法 · 逐法覆核", "Period methods · Chinese analysis")):
-                    st.caption(f'{dynamic["start"]} 至 {dynamic["end"]}（不含末日） · 與原局和本期取用分開判讀')
+                    st.caption(f'{dynamic["start"]} 至 {dynamic["end"]}（不含末日） · 以下是四法依據')
                     st.text(dynamic["summary"])
                     for line in dynamic["changes"]:
                         st.text(line)

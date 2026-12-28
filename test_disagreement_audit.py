@@ -26,7 +26,11 @@ def fixture_sheets(report):
 
 
 def test_fixed_cohort_and_blind(report):
-    assert report["scanned"]==report["relations"]["different"]==55
+    assert report["scanned"]==len(report["rows"])==55
+    assert report["relations"]==dict(different=52,same=2,arbitration_only=1)
+    for row in report["rows"]:
+        if row["relation"]=="different":
+            assert row["conclusion"]["status"]=="conflict" and row["conclusion"]["primary"] is None
     assert report["methods"]==dict(balance=38,climate=6,pattern=7,remedy=4)
     assert report["multiple"]==2
     assert sum(r["split"]=="test" for r in report["rows"])==18
@@ -48,7 +52,10 @@ def test_pairing_abstentions_no_leakage(report):
     for i,r in enumerate(report["rows"]):
         if r["split"]=="test":
             for s in sheets:
-                s["cases"][i]["primary"]=r["baseline"]
+                if r["baseline"]=="defer":
+                    s["cases"][i].update(primary=None, decision="defer")
+                else:
+                    s["cases"][i]["primary"]=r["baseline"]
     b=calibrate(report,sheets)
     assert a["policy"]==b["policy"] and a["fit"]==b["fit"]
     assert b["test"]["losses"]==a["test"]["gains"] and b["test"]["gains"]==0

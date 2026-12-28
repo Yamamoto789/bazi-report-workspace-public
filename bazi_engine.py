@@ -40,7 +40,7 @@ try:
 except Exception:  # pragma: no cover
     _BACKEND = "lunar_python"
 
-ENGINE_VERSION = "0.9.0"
+ENGINE_VERSION = "0.9.1"
 _UTC8 = dt.timezone(dt.timedelta(hours=8))
 # lunar_python reads earlier dates as Julian while Python's are proleptic
 # Gregorian, so the first full Gregorian year is the earliest supported.

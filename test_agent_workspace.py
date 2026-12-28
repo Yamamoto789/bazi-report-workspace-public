@@ -73,12 +73,13 @@ def test_workspace_book_and_model_boundaries(monkeypatch):
 
 
 @pytest.mark.parametrize("question",["哪一法優先？", "哪一法优先？", "分歧裁決", "流派裁决的反例呢？", "優先取法"])
-def test_ruling_leads_but_cannot_replace_baseline(question):
-    chart = chart_for(2)
+def test_disagreement_cannot_produce_a_single_choice(question):
+    chart = chart_for(22)
     turn = ask(chart, question)
     assert turn["sections"][0]["title"]=="分歧裁決"
     assert turn["arbitration"]["engine"]["relation"]=="different"
-    assert turn["arbitration"]["element"]=="wood" and turn["state"]["primary"]=="fire"
+    assert turn["arbitration"]["element"]=="wood" and turn["arbitration"]["engine"]["primary"]=="water"
+    assert turn["state"]["primary"] is None and turn["conclusion"]["status"]=="conflict"
     assert "既有決策" in turn["answer"]
     assert ask(chart,"反證呢？",[turn])["arbitration"]==turn["arbitration"]
 
@@ -95,7 +96,7 @@ def test_arbitration_answer_can_defer_without_hiding_candidates():
 def test_period_methods_follow_selected_segment_and_stop_at_chart_change():
     chart = chart_for(1)
     whole = ask(chart,"2014 年哪一法優先？")
-    assert whole["sections"][0]["title"]=="歲運四法"
+    assert whole["sections"][0]["title"]=="歲運分段"
     old,new = whole["period_schools"]
     assert old["end"]==new["start"] and old["columns"]["decade"]!=new["columns"]["decade"]
     assert all(r["summary"] in whole["answer"] for r in (old,new))

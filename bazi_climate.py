@@ -99,7 +99,7 @@ def _thermal_check(chart, structure, conditions, counts, order):
 def analyze_climate(chart, structure):
     if (structure["unknown_hour"] or structure["multiple_charts"]
             or chart["meta"].get("solar", {}).get("near_boundary")):
-        return dict(status="withheld", checks=[], constraints=[], conditions=[])
+        return dict(status="withheld", checks=[], constraints=[], direction=[], conditions=[])
     stem = chart["pillars"]["day"]["stem"]
     month = structure["month_branch"]
     key = stem, month
@@ -136,11 +136,14 @@ def analyze_climate(chart, structure):
         conditions.append("damp")
         constraints.append("fire")
     constraints = list(dict.fromkeys(constraints))
-    missing = [e for e in constraints if not counts[e]]
+    # Opposite needs (heat with damp, cold with dryness) name no single direction.
+    # An acute thermal state never coexists with them, as it needs a matching pair.
+    direction = constraints if len(constraints) == 1 else []
+    missing = [e for e in direction if not counts[e]]
     return dict(status="review" if phase == "unknown" else "assessed", day=stem, month=month,
                 split=split, phase=phase, conditions=conditions or ["mild"],
                 checks=[_presence(s, structure) for s in order],
-                constraints=constraints, visible={e: counts[e] for e in constraints},
+                constraints=constraints, direction=direction, visible={e: counts[e] for e in constraints},
                 thermal=None if phase == "unknown" else _thermal_check(chart, structure, conditions, counts, order),
                 missing=missing, priority=None if phase == "unknown" else order[0])
 
@@ -159,6 +162,9 @@ def climate_lines(result, lang):
                  "unknown": ("前后待核", "verify timing around ")}[result["phase"]][idx]
         label += " · " + (result["split"] + phase if zh else phase + result["split"])
     lines = [label + " · " + condition]
+    if len(result["constraints"]) > 1:
+        lines.append("寒热与燥湿所需五行相反，调候不单独定向" if zh else
+                     "Thermal and moisture needs point in opposite directions. Climate names no single element")
     for i, item in enumerate(result["checks"]):
         prefix = (("先查" if zh else "First check ") if not i and result["priority"]
                   else ("参看" if zh else "Also check "))

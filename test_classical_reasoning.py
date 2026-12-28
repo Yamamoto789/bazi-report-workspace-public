@@ -46,12 +46,12 @@ def test_verified_across_chunks_and_blank_lines(monkeypatch):
 
 
 @pytest.mark.parametrize("text,expected", [
-    ("命造庚申癸未辛亥己丑。此造以火為用神。", "supports"),
-    ("庚申癸未辛亥己丑，取火為用神。惟時支丑，則忌火。", "opposes"),
-    ("辛金生未月。其取火為用神。", "insufficient"),
-    ("命造庚申癸未辛亥己丑。\n一、用神\n此造取火為用神。", "insufficient"),
-    ("庚申癸未辛亥己丑。惟有例外。此造忌火。", "insufficient"),
-    ("命造庚申癸未辛亥己丑。取火為用神？", "insufficient"),
+    ("命造庚申癸未辛亥己丑。此造以木為用神。", "supports"),
+    ("庚申癸未辛亥己丑，取木為用神。惟時支丑，則忌木。", "opposes"),
+    ("辛金生未月。其取木為用神。", "insufficient"),
+    ("命造庚申癸未辛亥己丑。\n一、用神\n此造取木為用神。", "insufficient"),
+    ("庚申癸未辛亥己丑。惟有例外。此造忌木。", "insufficient"),
+    ("命造庚申癸未辛亥己丑。取木為用神？", "insufficient"),
 ])
 def test_personal_scope(monkeypatch,text,expected):
     result = checks(consult(chart_for(2), "用神", [], shelf(monkeypatch,text)))
@@ -69,15 +69,15 @@ def test_later_exception_added_after_index(monkeypatch):
 
 
 def test_climate_and_cross_book_scope(monkeypatch):
-    library = shelf(monkeypatch, "取用須察寒暖燥濕。庚申癸未辛亥己丑。", "其取火為用神。")
+    library = shelf(monkeypatch, "取用須察寒暖燥濕。庚申癸未辛亥己丑。", "其取木為用神。")
     result = checks(consult(chart_for(2), "四法比較", [], library))
     assert result["climate"]["status"] == "supports"
     assert result["primary"]["status"] == "insufficient"
 
 
 @pytest.mark.parametrize("text,code,expected", [
-    ("庚申癸未辛亥己丑，若身強，則取火為用神。", "primary", "supports"),
-    ("庚申癸未辛亥己丑，若身弱，則取火為用神。", "primary", "insufficient"),
+    ("庚申癸未辛亥己丑，若身強，則取木為用神。", "primary", "supports"),
+    ("庚申癸未辛亥己丑，若身弱，則取木為用神。", "primary", "insufficient"),
     ("庚申癸未辛亥己丑，若身強，則身旺。", "strength", "insufficient"),
     ("庚申癸未辛亥己丑。其取用先察提綱。", "selection", "supports"),
     ("若身強，則立格先察提綱。","month","supports"),

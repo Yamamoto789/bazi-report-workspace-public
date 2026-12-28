@@ -19,6 +19,8 @@ let n=0;
 for(const [i,c] of cases.entries()){
   elements.sample.onchange({target:{value:i}});
   assert.equal(elements.schoolSummary.textContent,c.schools.summary);
+  assert.ok(elements.arbitration.innerHTML.includes(c.conclusion.summary));
+  assert.equal(c.primary,c.conclusion.primary);
   assert.ok(elements.arbitration.innerHTML.includes(c.arbitration.summary));
   assert.ok(elements.arbitration.innerHTML.includes(c.arbitration.engine.note));
   assert.equal(elements.methods.innerHTML.match(/<details>/g).length,4);
@@ -28,13 +30,17 @@ for(const [i,c] of cases.entries()){
     for(const [j,r] of [d,...d.years].entries()){
       if(j)pick('years',j-1);
       assert.ok(elements.range.textContent.includes(r.start));
-      assert.equal(elements.periodSummary.textContent,r.dynamic.summary);
+      assert.equal(elements.periodSummary.textContent,r.comparison);
+      assert.equal(elements.reason.textContent,r.conclusion.summary);
+      assert.equal(r.primary,r.conclusion.primary);
+      assert.ok(elements.periodMethods.innerHTML.includes(r.dynamic.summary));
       assert.equal(elements.periodRange.textContent,elements.range.textContent);
       for(const [name] of r.dynamic.methods)assert.ok(elements.periodMethods.innerHTML.includes(name));
       assert.ok(elements.pillars.innerHTML.includes(r.pillar[0][0]));
       for(const t of tabs){
         t.onclick();
         assert.ok(elements.detail.innerHTML.length);
+        if (r.baseline_status==="withheld") assert.match(elements.detail.innerHTML,/暫緩/);
         assert.doesNotMatch(JSON.stringify(elements),/undefined|null|NaN/);
         n++;
       }

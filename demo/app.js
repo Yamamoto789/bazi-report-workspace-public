@@ -4,9 +4,7 @@ const names={wood:"木",fire:"火",earth:"土",metal:"金",water:"水"};
 const elem=e=>names[e]||"未定";
 const grade={effective:"有力",limited:"受限",blocked:"受阻",missing:"缺位"};
 const strength={weak:"偏弱",strong:"偏強",balanced:"中和",review:"待核"};
-const tier={supported:"交叉支持",provisional:"條件性首選",contested:"取法未決",withheld:"暫緩"};
-const labels={retained:"沿用原方向",restored:"歲運接通制化",withdrawn:"原方向受阻",unresolved:"仍有分歧",changed:"條件性改選",withheld:"暫緩"};
-const why={retained:"尚未見足以改選的制化變化，保留原局的判斷條件。",restored:"本期出現能作用於失衡處的路徑，可列為條件性方向，仍須覆核格局。",withdrawn:"原方向的作用條件受到干擾，本期暫緩指定首選。",unresolved:"尚未出現能同時通過各項限制的方向，保留分歧。",changed:"原方向受阻，另有可接通的制化路徑，須覆核。",withheld:"先確認原局條件。"};
+const labels={agreed:"一致",conditional:"有條件",conflict:"分歧",deferred:"暫緩"};
 const acts={resource:"印重，查財制印",authority:"官殺重，查印化官殺",output:"食傷重，查印制食傷",wealth:"財重，查比劫分財",peers:"比劫重，查食傷洩秀"};
 const kind={stem_combination:"天干五合",six_combination:"地支六合",directional_frame:"三會",trine:"三合",half_trine:"半合"};
 const state={transformed:"符合合化條件",bound:"合絆",combined:"合而未化",blocked:"不成立",released:"解合",pending:"待核司令",contested:"爭合或牽制"};
@@ -19,13 +17,12 @@ const button=(p,i,active,label)=>'<button data-i="'+i+'" aria-pressed="'+active+
 let active,di=0,yi=null,tab="relief";
 const schoolLabel={insufficient:"證據不足",agreement:"有共同取向",partial:"部分交集",divergent:"取向分歧"};
 const escapeText=s=>s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
-function showRuling(ruling){
- const sections=[["逐法裁決",ruling.assessments.map(a=>a.reason)],["依據",ruling.evidence],
+function showRuling(ruling,final){
+ const sections=[["四法依據",[ruling.summary,ruling.engine.note]],["逐法裁決",ruling.assessments.map(a=>a.reason)],["依據",ruling.evidence],
    ["反證",ruling.counter.filter(x=>x!==ruling.engine.note)],["翻案條件",ruling.conditions]];
  const content=sections.filter(([,items])=>items.length).map(([title,items])=>
    '<b>'+title+'</b><ul>'+items.map(x=>'<li>'+escapeText(x)+'</li>').join("")+'</ul>').join("");
- el("arbitration").innerHTML='<h3>分歧裁決</h3><strong>'+escapeText(ruling.summary)+'</strong><p>'+
-   escapeText(ruling.engine.note)+'</p><details><summary>查看裁決依據與翻案條件</summary>'+content+'</details>';
+ el("arbitration").innerHTML='<h3>分歧裁決</h3><strong>'+escapeText(final.summary)+'</strong><details><summary>查看裁決依據與翻案條件</summary>'+content+'</details>';
 }
 function showSchools(result){
  const methods=Object.fromEntries(result.methods.map(m=>[m.id,m.name]));
@@ -42,7 +39,7 @@ function showSchools(result){
  el("conflicts").innerHTML=overlaps.map(s=>'<p>'+escapeText(s)+'</p>').join("")+
    result.conflicts.map(x=>'<p class="clash">'+escapeText(x.reason)+'</p>').join("");
 }
-function showChart(chart){active=chart;[di,yi]=chart.default;showSchools(chart.schools);showRuling(chart.arbitration);render()}
+function showChart(chart){active=chart;[di,yi]=chart.default;showSchools(chart.schools);showRuling(chart.arbitration,chart.conclusion);render()}
 function changeCase(i){showChart(DATA.cases[i])}
 function render(){
  const c=active, d=c.cycles[di], r=yi===null?d:d.years[yi];
@@ -52,14 +49,14 @@ function render(){
    return '<div class="pillar '+(i>3?'period':'')+'"><small>'+title+'</small>'+
      (p?'<small>'+trad(p[1])+'</small>'+[0,1].map(k=>'<span class="glyph" style="color:var(--'+p[k+2]+')">'+p[0][k]+'</span>').join('')+'<small>'+p[4]+'</small>':'<small>未選</small><span class="glyph">–</span>')+'</div>'
  }).join("");
- el("status").textContent=labels[r.status];
- el("reading").innerHTML='<div class="reading"><div>原局<strong>'+elem(c.primary)+'</strong><small>'+tier[c.tier]+'</small></div><div>本期<strong>'+elem(r.primary)+'</strong><small>'+(yi===null?"整步大運":r.year+" 流年")+'</small></div></div>';
- el("reason").textContent=r.adverse.includes(c.primary)?elem(c.primary)+"會繼續生助已偏重的印星，暫時撤回原方向，另查財星能否制印。":why[r.status];
+ el("status").textContent=labels[r.conclusion.status];
+ el("reading").innerHTML='<div class="reading"><div>原局<strong>'+elem(c.primary)+'</strong><small>'+labels[c.conclusion.status]+'</small></div><div>本期<strong>'+elem(r.primary)+'</strong><small>'+(yi===null?"整步大運":r.year+" 流年")+'</small></div></div>';
+ el("reason").textContent=r.conclusion.summary;
  el("range").textContent=r.start+" 至 "+r.end+"（不含末日）";
  const dynamic=r.dynamic;
  el("periodRange").textContent=el("range").textContent;
- el("periodSummary").textContent=dynamic.summary;
- el("periodMethods").innerHTML=dynamic.methods.map(([name,summary])=>
+ el("periodSummary").textContent=r.comparison;
+ el("periodMethods").innerHTML=row("四法依據",escapeText(dynamic.summary),"")+dynamic.methods.map(([name,summary])=>
    row(escapeText(name),escapeText(summary),"")).join("")+
    [["變化",dynamic.changes],["反證",dynamic.counter],["翻案條件",dynamic.conditions]]
    .filter(([,items])=>items.length).map(([title,items])=>row(title,items.map(escapeText).join("　"),"")).join("");
@@ -69,7 +66,7 @@ function render(){
  el("focus").textContent="所選歲運 · "+el("scope").textContent+"　"+r.start+" 至 "+r.end+"（不含末日）";
  document.querySelectorAll("[data-tab]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.tab===tab));
  let html="";
- if(r.status==="withheld"){
+ if(r.baseline_status==="withheld"){
    html="<p>原局條件仍待覆核，暫緩判斷本期的制化與用神。</p>"
  }else if(tab==="relief"){
    html=row("原局格局",c.pattern?"取格仍須合看旺衰與調候。":"未選定單一普通格，保留分歧。",trad(c.pattern||"待核"));

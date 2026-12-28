@@ -4,8 +4,21 @@
 
 ```python
 from bazi_arbitration import arbitrate
+from bazi_conclusion import conclude
 result = arbitrate(chart, core, schools)  # core 與 schools 可省略
+final = conclude(result)
 ```
+
+## 對外顯示的綜合取用
+
+[綜合規則](../bazi_conclusion.py)保留既有取用與四法的原始依據，原局和每一歲運分段各自判讀。問答的 `conclusion` 是原局結果，`period_conclusions` 按日期分段，末日不含在內。
+
+- `deferred` 表示出生時刻、交節、外格等前提未定，或兩邊都無方向。本期候選若會加重失衡也暫緩。
+- `conflict` 表示兩邊的方向無交集，或四法尚有多個並列候選。以上兩種狀態的 `primary` 均為空。
+- `conditional` 表示只有一邊給出單一方向，或方向相同但前提仍須覆核。保留候選，禁止據此補益。
+- `agreed` 表示兩邊同向且達到採用條件。只有原局的一致首選同時在既有可用清單中，才可能產生缺行補益建議。
+
+下文的欄位與統計描述四法裁決本身。
 
 `core` 是 `analyze_core(chart)` 的結果，`schools` 是 `analyze_schools(chart)` 的結果。省略時自行計算，結果相同。`core` 四柱不符或缺少階段，或 `schools` 與本盤重算結果不同，會拋出 `ValueError`。輸入不會被修改，輸出可直接轉成 JSON。只用標準庫與專案既有模組，不讀書庫、模型或網路。
 

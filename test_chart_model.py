@@ -26,7 +26,7 @@ def test_claude_restricted_io_and_actual_tool_result(monkeypatch):
         assert json.loads(kwargs["input"]) == payload
         assert not set(kwargs["env"]) & {"OPENAI_API_KEY", "ANTHROPIC_BASE_URL"}
         assert "shell" not in kwargs
-        reply = dict(explanation="原局首選火，只屬條件性。", refs=["E1"], checks=["pattern","strength"])
+        reply = dict(explanation="原局候選木，只屬條件性。", refs=["E1"], checks=["pattern","strength"])
         return SimpleNamespace(stdout=json.dumps(dict(subtype="success", result=json.dumps(reply),
                                                        modelUsage={"synthetic-model":{}})))
     monkeypatch.setattr("chart_model.subprocess.run",run)

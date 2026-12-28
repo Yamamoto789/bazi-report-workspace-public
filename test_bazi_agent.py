@@ -35,7 +35,7 @@ def test_contract_and_inputs_are_unchanged():
     second = turn(chart, "為什麼？", first)
     assert {"question", "answer", "topics", "tools", "citations", "year"} <= first.keys()
     assert first["year"] is None and first["citations"] == []
-    assert "首選火" in first["answer"] and "辛亥" in first["answer"]
+    assert "條件性候選為木" in first["headline"] and "辛亥" in first["answer"]
     assert "反證" in first["answer"] and "限制" in first["answer"]
     assert (chart, first) == (before, saved)
     assert json.loads(json.dumps(second)) == second
@@ -64,12 +64,13 @@ def test_tools_follow_the_obstacle_not_a_fixed_list():
 @pytest.mark.parametrize("index", range(36))
 def test_no_selection_is_invented(index):
     chart = chart_for(index)
-    d = analyze_core(chart)["yongshen"]["decision"]
+    from bazi_arbitration import arbitrate
+    from bazi_conclusion import conclude
+    d = conclude(arbitrate(chart))
     r = turn(chart, "用神是什麼")
-    if d["primary"]:
-        assert "首選" in r["answer"]
-    else:
-        assert "不指定用神" in r["answer"] and "· 首選" not in r["answer"]
+    assert r["state"]["primary"] == d["primary"] and d["summary"] in r["headline"]
+    if not d["primary"]:
+        assert "不指定用神" in r["headline"] and "首選" not in r["headline"]
     assert turn(chart, "綜合報告")["answer"]
 
 
@@ -107,7 +108,8 @@ def test_changeover_year_keeps_both_segments():
     assert (old["primary"], new["primary"]) == ("fire", None)
     assert "大運丁丑" in r["answer"] and "大運丙子" in r["answer"]
     assert f"在 {old['end']} 交運" in r["answer"]
-    assert "本期首選火" in r["answer"] and "本期不指定用神" in r["answer"]
+    assert [x["reason"] for x in r["period_conclusions"]] == ["same", "schools_only"]
+    assert all(x["summary"] in r["answer"] for x in r["period_conclusions"])
     exact = turn(chart, f"{new['start']}歲運")
     assert exact["segments"] == [[3, 0]]
 

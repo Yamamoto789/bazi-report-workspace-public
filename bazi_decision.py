@@ -92,7 +92,7 @@ def seasonal_policy(strength, climate, rel):
             return "summer_metal", "water"
         if t["lead"]:
             return "thermal_priority", t["target"]
-    if rel["peers"] == "wood":
+    if rel["peers"] == "wood" and len(climate["constraints"]) < 2:
         if strength["status"] == "strong" and strength["month_branch"] in "亥子丑":
             return "winter_wood", "fire"
         if strength["status"] == "weak" and strength["month_branch"] in "巳午未":
@@ -166,7 +166,7 @@ def decide(y, strength, pattern, climate, exceptional, rel):
         note("blocked_bridge", y["bridge"])
         adverse.update(y["bridge"])
     note("bridge", bridge)
-    note("season", climate["constraints"])
+    note("season", climate["direction"])
     dominant = None
     pending = None
     if len(remedy["pressures"]) == 1:
@@ -179,7 +179,7 @@ def decide(y, strength, pattern, climate, exceptional, rel):
             note(route["reason"], [route["element"]])
             note("remedy" if remedy["preferred"] else "limited_remedy", [route["element"]])
             if remedy["preferred"] or (route["trigger"] == "concentration" and (
-                    route["element"] in helpers | effective | usable | set(climate["constraints"])
+                    route["element"] in helpers | effective | usable | set(climate["direction"])
                     or route["element"] == (climate.get("thermal") or {}).get("source")
                     or route["anchored"])):
                 dominant = (route["reason"], route["element"])
@@ -237,7 +237,7 @@ def decide(y, strength, pattern, climate, exceptional, rel):
             if e in impaired | adverse or (balance and e not in balance) or (required and e not in required):
                 continue
             specific = e in climate["missing"] or e in bridge or (dominant and dominant[1] == e)
-            seasonal_fit = e in climate["constraints"]
+            seasonal_fit = e in climate["direction"]
             if e in qualified and e in helpers:
                 # Limited but independently rooted assistance may only inform a hypothesis.
                 pool.add(e)
@@ -257,7 +257,7 @@ def decide(y, strength, pattern, climate, exceptional, rel):
     # Refine by one criterion at a time. A tie never falls through to list order.
     remaining = pool.copy()
     order = [(season_code, {seasonal})] if seasonal else []
-    order.extend([("bridge", bridge), ("season", set(climate["constraints"]))])
+    order.extend([("bridge", bridge), ("season", set(climate["direction"]))])
     if y.get("peer_route"):
         order.append(("peer", set(y["pattern_support"][:1])))
     if dominant:

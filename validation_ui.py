@@ -166,7 +166,8 @@ def _dual_panel():
             "、".join(ZH[e] for e in r["candidates"]) or "暫緩")
     item = rows[st.selectbox("原引擎與裁決", range(len(rows)), format_func=label)]
     st.text("原引擎　" + "。".join(item["explanation"]))
-    st.text("裁決　" + item["ruling"])
+    st.text("綜合取用　" + item["conclusion"]["summary"])
+    st.text("四法依據　" + item["ruling"])
     for title, key in (("逐法", "assessments"), ("反證", "counter"), ("翻案條件", "conditions")):
         if item[key]:
             st.text(title+"　"+"\n".join(item[key]))

@@ -8,6 +8,7 @@ from zipfile import BadZipFile
 import streamlit as st
 
 from bazi_agent import ask, ZH
+from bazi_conclusion import conclude, comparison, TIERS
 from bazi_schools import analyze_schools
 from chart_model import CHECKS, providers
 from private_library import current, index_path
@@ -28,7 +29,13 @@ def evidence_payload(turn, passages=False):
                 evidence={f"E{i}": b for i, b in enumerate(blocks, 1)})
     if "state" in turn:
         data.update(pattern=turn["state"]["pattern"], tier=turn["state"]["tier"])
-        if "period" not in turn["tools"]:
+        if "period" in turn["tools"]:
+            periods = turn.get("period_conclusions", [])
+            data.update(primary=None, tier="withheld")
+            if len(periods) == 1:
+                result = periods[0]
+                data.update(primary=ZH.get(result["primary"]), tier=TIERS[result["status"]])
+        else:
             data["primary"] = ZH.get(turn["state"]["primary"])
     if passages:
         data["passages"] = {f"B{i}": row["excerpt"] for i, row in enumerate(turn["citations"][:4],1)}
@@ -133,9 +140,12 @@ def _lines(rows):
 def _schools_panel(result, ruling=None):
     if ruling:
         st.markdown("**分歧裁決**")
-        st.text(ruling["summary"])
-        st.text(ruling["engine"]["note"])
+        final = conclude(ruling)
+        st.text(final["summary"])
         with st.expander("裁決依據與翻案條件"):
+            st.text(comparison(final))
+            st.text("四法依據 · " + ruling["summary"])
+            st.text(ruling["engine"]["note"])
             _lines([a["reason"] for a in ruling["assessments"]])
             _lines(ruling["evidence"])
             st.caption("反證與限制")

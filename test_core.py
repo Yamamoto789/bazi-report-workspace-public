@@ -72,7 +72,9 @@ def test_agreement_is_a_candidate_and_not_every_missing_element_is_chosen():
     findings = rules.analyze(chart, TODAY)
     missing = {f["params"]["element"]: f["params"]["supplement"]
                for f in findings if f["code"] == "element_missing"}
-    assert missing == {"water": "yes", "fire": "no"}
+    # The original assessment supports water, but the four-method ruling is conditional.
+    assert by_code(findings, "favorable_elements")["conclusion"]["status"] == "conditional"
+    assert missing == {"water": "review", "fire": "review"}
 
 
 @pytest.mark.parametrize("gz, pair, reason", [

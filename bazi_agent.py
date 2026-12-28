@@ -10,14 +10,17 @@ from itertools import zip_longest
 
 from bazi_climate import climate_lines
 from bazi_core import analyze_core
-from bazi_decision import WHY, decision_lines, summary
+from bazi_arbitration import arbitrate
+from bazi_conclusion import conclude, comparison, period_assessment, TIERS
+from bazi_decision import WHY, decision_lines
 from bazi_engine import CONTROLS, GENERATES, TEN_GOD_CATEGORY, branch_relations, time_variants
 from bazi_exceptional import exceptional_lines
 from bazi_flow import flow_lines
 from bazi_pattern import pattern_lines
-from bazi_period import analyze_period, period_lines
+from bazi_period import period_lines
 from bazi_remedy import remedy_lines
 from bazi_roles import role_lines
+from bazi_schools import analyze_schools
 from bazi_strength import LABELS as STRENGTH, strength_lines
 from bazi_transform import transform_lines
 from bazi_yongshen import yongshen_lines
@@ -100,7 +103,7 @@ def _t(text):
 
 
 def _normal(question):
-    return _t(question).replace("甚麼", "什麼").replace("什么", "什麼").replace("优", "優").replace("采哪", "採哪")
+    return _t(question).replace("两", "兩").replace("甚麼", "什麼").replace("什么", "什麼").replace("优", "優").replace("采哪", "採哪")
 
 
 def _names(elements):
@@ -168,10 +171,12 @@ def _exceptional(chart, core, q):
 def _climate(chart, core, q):
     lines = [_t(x) for x in climate_lines(core["climate"], "中文")]
     counter = [x for x in lines[1:] if "未見" in x]
-    primary = core["yongshen"]["decision"]["primary"]
+    primary = core["conclusion"]["primary"]
     wanted = core["climate"].get("constraints") or []
-    if primary and wanted and primary not in wanted:
-        counter.append(f"調候指向{_names(wanted)}，與整體首選{ZH[primary]}不同，兩者須分開看")
+    if len(wanted) > 1:
+        counter.insert(0, lines[1])
+    elif primary and wanted and primary not in wanted:
+        counter.append(f"調候指向{_names(wanted)}，與原局候選{ZH[primary]}不同，兩者須分開看")
     return _finding(lines[0], [x for x in lines[1:] if x not in counter], counter,
                     ["見到調候五行不等於有力，仍須核根氣與生源"])
 
@@ -217,41 +222,43 @@ def _remedy(chart, core, q):
 def _yongshen(chart, core, q):
     y, d = core["yongshen"], core["yongshen"]["decision"]
     lines = [_t(x) for x in yongshen_lines(y, "中文")]
-    head = _t(summary(d, "中文"))
+    final = core["conclusion"]
+    head = final["summary"]
     own = [_t(x) for x in decision_lines(d, "中文")]
-    evidence = [x for x in own[1:] if not x.startswith("僅供")]
-    evidence += [x for x in lines if x not in own and not x.startswith(("一般取用限制", "明見"))]
+    evidence = [comparison(final)] + ["既有取用 · " + x for x in own[1:] if not x.startswith("僅供")]
+    evidence += [x for x in lines if x not in own and not x.startswith(("一般取用限制", "明見", "用神候選"))]
     counter = [f"{ZH[e]} · {_t(WHY[code][0])}" for e, codes in d["evidence"].items()
                for code in codes if code in NEGATIVE]
-    primary = d["primary"]
+    primary = final["primary"]
     if primary:
         if y["balance"] and primary not in y["balance"]:
-            counter.append(f"首選{ZH[primary]}不在扶抑方向（{_names(y['balance'])}）之內")
+            counter.append(f"候選{ZH[primary]}不在扶抑方向（{_names(y['balance'])}）之內")
         if y["pattern_support"] and primary not in y["pattern_support"]:
-            counter.append(f"格局相輔方向為{_names(y['pattern_support'])}，與首選{ZH[primary]}不同")
+            counter.append(f"格局相輔方向為{_names(y['pattern_support'])}，與候選{ZH[primary]}不同")
         if not counter:
             counter.append("若旺衰、成破或制化的前提被推翻，首選須撤回")
     else:
         counter.insert(0, "依據不足或互相牴觸，不指定單一用神")
-        head += "，不指定用神"
+
     for zh in _asked_elements(q):
         e = ELEMENT[zh]
         if primary == e:
-            text = "正是目前首選，等級見結論"
+            text = "此方向的成立程度見上述結論"
         else:
             codes = d["evidence"].get(e, [])
             text = "；".join(_t(WHY[c][0]) for c in codes) or "未取得支持依據"
-            text += "，但未列首選" + ("，列為次選" if e in d["alternatives"] else "")
-            if not primary:
-                text += f"，卡點是{_t(WHY[d['reasons'][0]][0])}"
+            text += "，但未列首選" + ("，既有取用列為次選" if e in d["alternatives"] else "")
+
         head += f"。就你問的{zh}，{text}"
-    limits = [x for x in lines if x.startswith("一般取用限制")]
+    limits = ["既有取用 · " + x for x in lines if x.startswith("一般取用限制")]
     limits.append({"supported": "交叉支持仍是規則判斷，不是應驗保證",
-                   "provisional": "條件性首選僅供覆核，不作補益建議"}.get(d["tier"], "取用未決期間，不宜據此補益或避忌"))
+                   "provisional": "條件性候選僅供覆核，不作補益建議"}.get(TIERS[final["status"]], "取用未決期間，不宜據此補益或避忌"))
     return _finding(head, evidence, counter, limits)
 
 
 def _roles(chart, core, q):
+    if core["conclusion"]["status"] != "agreed" and core["roles"]["scenarios"]:
+        return _finding("取用尚未確定，暫不推定喜忌", [core["conclusion"]["summary"]])
     lines = [_t(x) for x in role_lines(core["roles"], "中文")]
     if not core["roles"]["scenarios"]:
         return _finding(lines[0])
@@ -313,10 +320,10 @@ def _domain(topic, chart, core):
         day = chart["pillars"]["day"]["branch"]
         evidence.append(f"夫妻宮為日支{day}")
         weak += _relations("day", day, chart["pillars"])
-    d = core["yongshen"]["decision"]
+    d = core["conclusion"]
     if d["primary"]:
         path = next(p for p, e in _elements(chart).items() if e == d["primary"])
-        note = f"整體首選{ZH[d['primary']]}屬{PATHS[path]}，" + (
+        note = f"原局候選{ZH[d['primary']]}屬{PATHS[path]}，" + (
             "與此題所看的星同類，但仍屬條件判斷" if path in paths else "不是此題所看的星，不能互相代替")
     else:
         note = "整體用神未決，不把相關十神直接列為喜或忌"
@@ -338,8 +345,21 @@ def _elements(chart):
 
 # Time references
 
+_NUM = r"(?:[0-9]+|[零〇一二兩三四五六七八九十百千]+)"
+_GZ = r"[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]"
+
+
 def _number(text):
-    return int(text) if text.isdigit() else "零一二三四五六七八九十".index(text.replace("兩", "二"))
+    if text.isascii():
+        return int(text[:6])  # Larger numbers already exceed every supported range.
+    digits = "零一二三四五六七八九"
+    text = text.replace("兩","二").replace("〇","零")
+    if len(text)==1 and text in digits:
+        return digits.index(text)
+    match = re.fullmatch(r"([一二三四五六七八九]?)十([一二三四五六七八九]?)", text)
+    if match:
+        return digits.index(match[1] or "一") * 10 + digits.index(match[2] or "零")
+    return -1
 
 
 def _segments(chart, year):
@@ -353,7 +373,42 @@ def _segment_on(chart, day):
             for j, a in enumerate(c["liu_nian"]) if a["start_date"] <= day < a["end_date"]]
 
 
-def _period_reference(chart, q, last_year, today):
+def _period_reference(chart, q, last_year, today, last_segments=()):
+    """Resolve an explicit cycle first. Never silently substitute another date."""
+    cycles = chart["luck"]["da_yun"]
+    compact = re.sub(r"\s+", "", q)
+    named = re.findall(rf"({_GZ})(?:這一?步|那一?步)?大?運|大運(?:是|為)?({_GZ})(?!年|流年)", compact)
+    ordinals = re.findall(rf"第({_NUM})(?:[步個]大?運|大運|步(?!驟))", compact)
+    indices = {_number(n)-1 for n in ordinals}
+    for pre, post in named:
+        indices.add(next((i for i,c in enumerate(cycles) if c["ganzhi"] == (pre or post)), -1))
+    relative = re.search(r"[上下]一?[步個]?(?:大運|運)|[上下]一步", compact)
+    mentioned = re.search(r"[這那該]一?[步個]?大運", compact)
+    if not indices and (relative or mentioned):
+        prior = {seg[0] for seg in last_segments if isinstance(seg,(tuple,list)) and len(seg)==2
+                 and type(seg[0]) is int and 0 <= seg[0] < len(cycles)}
+        if len(prior)>1:
+            return dict(years=[], segments=[], notes=["上一輪橫跨多步大運，請指定起算的大運"])
+        now = next((i for i,_ in _segment_on(chart,today)),
+                   len(cycles) if today.isoformat() >= cycles[-1]["end_date"] else -1)
+        offset = 0 if not relative else -1 if relative[0][0] == "上" else 1
+        indices.add(next(iter(prior), now) + offset)
+    if any(i < 0 or i >= len(cycles) for i in indices):
+        return dict(years=[], segments=[], notes=["所問大運不在已列範圍，請核對干支或步數"])
+    if len(indices)>1:
+        return dict(years=[], segments=[], notes=["指定了不同的大運，請分開查詢"])
+    index = next(iter(indices), None)
+    ref = _year_reference(chart, compact, last_year, today, index)
+    if index is not None:
+        if ref is None:
+            return dict(years=[], segments=[(index,None)], notes=[])
+        ref["segments"] = [s for s in ref["segments"] if s[0]==index]
+        if not ref["segments"]:
+            ref["notes"].append("所問時間與指定大運沒有重疊")
+    return ref
+
+
+def _year_reference(chart, q, last_year, today, index):
     """Explicit years, segments and disclosures, or None when no period is named."""
     cycles = chart["luck"]["da_yun"]
     q = re.sub(r"\d{4}(?:[年/-]\d{1,2}[月/-]\d{1,2}[日號]?|年)?\s*(?:出生|生(?=[的人，。,\s]|$))", "", q)
@@ -379,6 +434,8 @@ def _period_reference(chart, q, last_year, today):
         years = list(range(a, b + 1))
     else:
         years = [int(y) for y in re.findall(y4, q)]
+    if not years and re.search(r"(?<!\d)\d{4}年",q) and not re.search(r"未來|往後|接下來|今後|近",q):
+        return dict(years=[], segments=[], notes=["年份超出可查範圍"])
     base = last_year or today.year
     for word, year in (("大前年", today.year - 3), ("大後年", today.year + 3), ("前年", today.year - 2),
                        ("後年", today.year + 2), ("去年", today.year - 1), ("今年", today.year),
@@ -392,15 +449,24 @@ def _period_reference(chart, q, last_year, today):
         years += range(today.year, today.year + n)
         notes.append(f"「{match.group()}」由 {today.year} 年起算")
     annuals = [a for c in cycles for a in c["liu_nian"]]
-    for age in re.findall(r"(?<!\d)(\d{1,3})歲", q):
-        hit = next((a["year"] for a in annuals if a["age"] == int(age)), None)
+    for age in re.findall(rf"({_NUM})歲", q):
+        hit = next((a["year"] for a in annuals if a["age"] == _number(age)), None)
         notes.append(f"{age} 歲按虛歲計" + ("" if hit else "，不在所列大運內"))
-        years += [hit] if hit else []
-    for gz in re.findall(r"([甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥])(?:流年|年(?![柱干支生月]))", q):
-        hits = {a["year"] for a in annuals if a["ganzhi"] == gz}
-        if hits:
-            years.append(min(hits, key=lambda y: abs(y - today.year)))
-            notes.append(f"{gz}年取最接近現在的 {years[-1]} 年")
+        if hit is None:
+            return dict(years=[], segments=[], notes=notes)
+        years.append(hit)
+    for pre, post in re.findall(rf"({_GZ})(?:流年|年(?![柱干支生月]))|流年({_GZ})", q):
+        gz = pre or post
+        pool = annuals if index is None else cycles[index]["liu_nian"]
+        hits = {a["year"] for a in pool if a["ganzhi"] == gz}
+        if years:
+            hits.intersection_update(years)
+        if not hits:
+            return dict(years=[], segments=[], notes=notes+[f"{gz}流年不在指定範圍，請核對年份"])
+        year = min(hits, key=lambda y: (abs(y - today.year), y))
+        years.append(year)
+        if len(hits)>1:
+            notes.append(f"{gz}年取最接近現在的 {year} 年")
     years = list(dict.fromkeys(years))
     if len(years) > YEAR_LIMIT:
         notes.append(f"一次只看 {YEAR_LIMIT} 年，已取 {years[0]} 年起的部分")
@@ -408,18 +474,12 @@ def _period_reference(chart, q, last_year, today):
     if years:
         return dict(years=years, segments=[s for y in years for s in _segments(chart, y)], notes=notes)
 
-    now = next((i for i, _ in _segment_on(chart, today)), -1)
-    match = re.search(r"第([一二三四五六七八\d])[步個]?(?:大運|運)", q)
-    index = _number(match.group(1)) - 1 if match else None
-    if index is None and re.search(r"下一?[步個]?(?:大運|運)", q):
-        index = now + 1
-        if now < 0 and today.isoformat() >= cycles[-1]["end_date"]:
-            index = len(cycles)
-    if index is None and re.search(r"(?:這|目前|現在|當前|現行)[一的]?[步個]?大?運", q):
-        index = now
     if index is not None:
-        if 0 <= index < len(cycles):
-            return dict(years=[], segments=[(index, None)], notes=notes)
+        return None
+    if re.search(r"(?:這|目前|現在|當前|現行)[一的]?[步個]?大?運", q):
+        now = _segment_on(chart, today)
+        if now:
+            return dict(years=[], segments=[(now[0][0],None)], notes=notes)
         return dict(years=[], segments=[], notes=notes + ["所問大運不在已列範圍"])
     if re.search(r"[交換起]運|哪一?步|所有大運|各步大運|大運(?:排列|列表)", q):
         return dict(years=[], segments=[(i, None) for i in range(len(cycles))], notes=notes)
@@ -453,7 +513,7 @@ def _dynamic_finding(readings, detail):
     rows, evidence, against = [], [], []
     for r in readings:
         prefix = f'{r["start"]} 至 {r["end"]}（不含末日） · '
-        rows.append(prefix + r["summary"])
+        rows.append(prefix + "四法依據 · " + r["summary"])
         tag = r["start"] + " · " if len(readings)>1 else ""
         for m in r["methods"]:
             evidence.append(tag + m["name"] + " · " + m["summary"])
@@ -462,33 +522,32 @@ def _dynamic_finding(readings, detail):
                 against.extend(tag + m["name"] + " · " + x for x in m["counter"] + m["conditions"])
         evidence.extend(tag + x for x in r["changes"])
         against.extend(tag + x for x in r["counter"] + r["conditions"])
-    head = rows.pop() if len(rows)==1 else f"共 {len(rows)} 段，按交運日期分別重算"
-    return _finding(head, evidence, against, ["保留出生月令。當期四法供對照，不覆寫原局或既有歲運取用。"], rows)
+    head = f"共 {len(rows)} 段，分別核對取法與翻案條件"
+    evidence = rows + evidence
+    return _finding(head, evidence, against, ["保留出生月令。四法為當期取用依據之一，不改寫原局。"])
 
 
-def _period(chart, core, ref, topics, detail, readings):
+def _period(chart, core, ref, topics, detail, readings, conclusions):
     """Every overlapping cycle and year is assessed on its own dates."""
-    results = [(i, j, analyze_period(chart, core, i, j)) for i, j in ref["segments"]]
-    from bazi_period_schools import analyze_period_schools
-    readings.extend(analyze_period_schools(chart, core, i, j, period=r) for i,j,r in results)
-    compact = len(results) > 4
+    compact = len(ref["segments"]) > 4
     groups = []
     limits = ref["notes"] + _coverage(chart, ref["years"])
     paths = {p for t in topics if t in DOMAINS for p in _domain_paths(t, chart)}
     rows = []
-    for i, j, r in results:
+    for i, j in ref["segments"]:
+        r, ruling, final = period_assessment(chart, core, (i, j))
+        readings.append(ruling)
+        conclusions.append(dict(final, start=r["start"], end=r["end"]))
         cycle = chart["luck"]["da_yun"][i]
         parts = {"decade": cycle} | ({"annual": cycle["liu_nian"][j]} if j is not None else {})
         label = (f"{parts['annual']['year']} 年 · " if j is not None else f"第 {i + 1} 步大運 · ")
         label += " / ".join(ROLE[k] + p["ganzhi"] for k, p in parts.items())
         span = f"{r['start']} 至 {r['end']}（不含末日）"
         lines = [_t(x) for x in period_lines(r, "中文")]
-        rows.append(f"{label} · {span} · {lines[0]}")
-        if r["status"] != "withheld":
-            rows[-1] += f" · 本期{'首選' + ZH[r['primary']] if r['primary'] else '不指定用神'}"
+        rows.append(f"{label} · {span} · {final['summary']}")
         if compact:
             continue
-        evidence, counter = [], []
+        evidence, counter = [comparison(final), "既有取用 · " + lines[0]], []
         groups.append((label, evidence, counter))
         gods = [f"{ROLE[k]}干{p['stem']}為{_t(p['ten_god'])}" for k, p in parts.items()]
         near = [g for g, p in zip(gods, parts.values()) if TEN_GOD_CATEGORY[p["ten_god"]] in paths]
@@ -506,15 +565,16 @@ def _period(chart, core, ref, topics, detail, readings):
     many = len(groups) > 1
     evidence, counter = ([f"{label} · {x}" if many else x for turn in zip_longest(*(g[n] for g in groups))
                           for (label, *_), x in zip(groups, turn) if x] for n in (1, 2))
-    if not results:
+    if not readings:
         return _finding("沒有可評估的歲運分段，不作推斷", limits=limits)
     if chart["meta"].get("approximate_time"):
         limits.append("時辰未知，交運日期只是正午估算" + (
             "，起運日可能落在 {} 至 {}".format(*chart["meta"]["luck_start_range"])
             if chart["meta"].get("luck_start_range") else ""))
-    if len(results) > 1:
-        statuses = {(r["status"], r["primary"]) for _, _, r in results}
-        head = f"共 {len(results)} 段，須逐段看" + ("，各段判斷不同" if len(statuses) > 1 else "，各段取用狀態相同")
+    if len(readings) > 1:
+        statuses = {(r["status"], r["primary"], r["baseline"], tuple(r["schools"]), m["method"],m["status"])
+                    for r,m in zip(conclusions,readings,strict=True)}
+        head = f"共 {len(readings)} 段，須逐段看" + ("，各段判斷不同" if len(statuses) > 1 else "，各段取用狀態相同")
         for year in ref["years"]:
             cuts = [chart["luck"]["da_yun"][i]["start_date"] for i, j in _segments(chart, year)[1:]]
             if cuts:
@@ -529,15 +589,16 @@ def _period(chart, core, ref, topics, detail, readings):
 def _audit(chart, core, history):
     """Look for reasons to withdraw a reading, including unresolved birth data."""
     meta, d = chart["meta"], core["yongshen"]["decision"]
+    final = core["conclusion"]
     evidence = [f"旺衰 · {_t(STRENGTH[core['strength']['status']][0])}",
-                "取用 · " + _t(summary(d, "中文"))]
+                "取用 · " + final["summary"]]
     counter, limits = [], []
     variants = time_variants(chart)
     if variants:
         seen = {}
         for v in variants:
             k = analyze_core(v)
-            key = (_t(STRENGTH[k["strength"]["status"]][0]), _t(summary(k["yongshen"]["decision"], "中文")))
+            key = (_t(STRENGTH[k["strength"]["status"]][0]), conclude(arbitrate(v,k))["summary"])
             hour = v["pillars"]["hour"]["ganzhi"]
             seen.setdefault(key, [])
             if hour not in seen[key]:
@@ -561,18 +622,17 @@ def _audit(chart, core, history):
     state = _state(core)
     past = [h["state"] for h in history if isinstance(h.get("state"), dict)]
     if past:
-        evidence.append("與上一輪的旺衰、格局、取用結果一致" if past[-1] == state else
+        evidence.append("原局旺衰、格局、取用與上一輪一致" if past[-1] == state else
                         "重算結果與上一輪不同，以本次為準")
-    head = ("目前結論只宜保留為待核，不能定案" if not d["primary"] else
-            "有交叉支持，仍可被下列前提推翻" if d["tier"] == "supported" else "只屬條件性判斷，下列任一前提改變都須重看")
+    head = final["summary"]
     limits.append("覆核檢查同一套規則的前提與反證，不是獨立命理師意見")
     return _finding(head, evidence, counter, limits)
 
 
 def _state(core):
-    d = core["yongshen"]["decision"]
+    d = core["conclusion"]
     return dict(strength=core["strength"]["status"], pattern=core["pattern"]["decision"]["god"],
-                tier=d["tier"], primary=d["primary"])
+                tier=TIERS[d["status"]], primary=d["primary"])
 
 
 # Planning
@@ -592,7 +652,10 @@ def _plan(chart, q, history, today):
     if not topics and _asked_elements(q):
         topics = ["用神"]
     last_year = last.get("year") if type(last.get("year")) is int else None
-    ref = _period_reference(chart, q, last_year, today)
+    unresolved = "歲運" in last_topics and last.get("segments") == []
+    ref = _period_reference(chart, q, last_year, today, last.get("segments") or [])
+    if unresolved and re.search(r"[上下]一步|[這那該]一?[步個]?大運|下一年|上一年|次年", q):
+        ref = None
     fresh = bool(ref)
     notes = []
     natal = not fresh and re.search(r"原局|本命|先天|不看(?:流年|大運|歲運)", q)
@@ -611,14 +674,19 @@ def _plan(chart, q, history, today):
         known = {(i, j) for i, c in enumerate(chart["luck"]["da_yun"]) for j in [None, *range(len(c["liu_nian"]))]}
         segments = [tuple(s) for s in last.get("segments") or []
                     if isinstance(s, (list, tuple)) and tuple(s) in known]
-        if last_year:
+        if unresolved:
+            ref = dict(years=[], segments=[], notes=["上一輪沒有可評估的歲運分段，請重新指定時間"])
+            fresh = True
+        elif last_year:
             years = [y for y in last.get("years") or [last_year] if type(y) is int]
             ref = dict(years=years, notes=[],
                        segments=segments or [s for y in years for s in _segments(chart, y)])
             notes.append("沿用指定年份：" + "、".join(map(str, years)))
-        elif segments and (not subject or "歲運" in topics or "四法" in topics):
+        elif segments:
             ref = dict(years=[], notes=[], segments=segments)
             notes.append("沿用上一輪的歲運分段")
+    if ref and not fresh and set(subject) & {"四法","用神","病藥","流通","合化"}:
+        fresh = True
     if fresh and "歲運" not in topics:
         topics.append("歲運")
     if not topics:
@@ -635,12 +703,14 @@ def _follow(tool, core, done):
     """Consult the modules behind this finding's stated reason or obstacle."""
     wanted = []
     if tool == "yongshen":
+        if len(core["climate"]["constraints"]) > 1:
+            wanted.append("climate")
         codes = set(core["yongshen"]["decision"]["reasons"])
         for keys, tools in FOLLOW:
             if codes & keys:
                 wanted += tools
         wanted.append("strength")
-        if core["roles"]["scenarios"]:
+        if core["roles"]["scenarios"] and core["conclusion"]["status"] == "agreed":
             wanted.append("roles")
     elif tool == "strength" and (core["strength"]["status"] == "review" or core["strength"].get("root_clashes")):
         wanted = ["transform"]
@@ -659,7 +729,7 @@ def _queries(chart, core, topics, q):
     day, month = chart["day_master"], chart["pillars"]["month"]["branch"]
     base = f"{day['stem']}{ZH[day['element']]} {month}月"
     gods = [_t(c["god"]) for c in core["pattern"]["candidates"]][:2]
-    primary = core["yongshen"]["decision"]["primary"]
+    primary = core["conclusion"]["primary"]
     asked = [ELEMENT[x] for x in _asked_elements(q)]
     focus = " ".join(ZH[e] for e in dict.fromkeys(([primary] if primary else []) + asked))
     climate = _names(core["climate"].get("constraints") or []).replace("、", " ")
@@ -736,6 +806,9 @@ def ask(chart, question, history=(), *, search=None, today=None):
     if len(same) < len(past):
         notes.append("部分過往回答屬另一張盤，已忽略")
     core = analyze_core(chart)
+    schools = analyze_schools(chart, core) if "綜合" in topics or "四法" in topics else None
+    ruling = arbitrate(chart, core, schools)
+    final = core["conclusion"] = conclude(ruling)
     detail = bool(re.search(DETAIL, q))
     report = "綜合" in topics
 
@@ -745,6 +818,8 @@ def ask(chart, question, history=(), *, search=None, today=None):
         wanted = wanted + ["yongshen"]
     for tool in dict.fromkeys(wanted):
         findings[tool] = NATAL[tool](chart, core, q)
+    if "yongshen" in findings and not schools:
+        findings["yongshen"]["evidence"].insert(1, "四法依據 · " + ruling["summary"])
     queue = list(findings)
     while queue:
         for tool in _follow(queue.pop(0), core, findings):
@@ -754,31 +829,27 @@ def ask(chart, question, history=(), *, search=None, today=None):
     sections = [(TITLE[t], f, t in linked) for t, f in findings.items()]
     tools = list(findings)
 
-    schools = ruling = None
-    if report or "四法" in topics:
-        from bazi_schools import analyze_schools
-        schools = analyze_schools(chart, core)
+    if schools:
         methods = schools["methods"]
         names = {m["id"]: m["name"] for m in methods}
         conflicts = [names[c["left"]] + "與" + names[c["right"]] + " · " + c["reason"]
                      for c in schools["conflicts"]]
         focus = [m for m in methods if m["name"] in q]
         method = focus[0] if len(focus) == 1 and "四法" in topics else None
-        comparison = _finding(schools["summary"],
+        comparison_finding = _finding(schools["summary"],
                               [m["name"] + " · " + m["summary"] for m in methods],
                               conflicts or [m["name"] + " · " + x for m in methods for x in m["counter"][:1]],
                               ["此欄比較原局，各法候選不以票數改寫用神。"])
         if method:
-            comparison["conclusion"] = method["summary"] + schools["summary"]
-            comparison["evidence"] = method["evidence"] + comparison["evidence"]
-            comparison["counter"] = list(dict.fromkeys(method["counter"] + comparison["counter"]))
-            comparison["limits"] += method["conditions"]
-        sections.insert(len(sections) if report else 0, ("四法比較", comparison, False))
-        from bazi_arbitration import arbitrate
-        ruling = arbitrate(chart, core, schools)
-        finding = _finding(ruling["summary"],
-                           [a["reason"] for a in ruling["assessments"]] + ruling["evidence"],
-                           ruling["counter"], ruling["conditions"], [ruling["engine"]["note"]])
+            comparison_finding["conclusion"] = method["summary"] + schools["summary"]
+            comparison_finding["evidence"] = method["evidence"] + comparison_finding["evidence"]
+            comparison_finding["counter"] = list(dict.fromkeys(method["counter"] + comparison_finding["counter"]))
+            comparison_finding["limits"] += method["conditions"]
+        sections.insert(len(sections) if report else 0, ("四法比較", comparison_finding, False))
+        finding = _finding(final["summary"],
+                           [comparison(final), "四法依據 · " + ruling["summary"], ruling["engine"]["note"]]
+                           + [a["reason"] for a in ruling["assessments"]] + ruling["evidence"],
+                           ruling["counter"], ruling["conditions"])
         first = re.search(r"裁決|優先|先用哪|先採哪", q)
         sections.insert(len(sections) if report else (0 if first else 1), ("分歧裁決", finding, False))
         tools.extend(("schools", "arbitration"))
@@ -789,9 +860,9 @@ def ask(chart, question, history=(), *, search=None, today=None):
     if domains:
         tools.append("ten_gods")
     use_period = bool(ref) and (report or "歲運" in topics or not set(topics) <= NATAL_ONLY | {"覆核", "健康"})
-    readings = []
+    readings, conclusions = [], []
     if use_period:
-        found = _period(chart, core, ref, topics, detail, readings)
+        found = _period(chart, core, ref, topics, detail, readings, conclusions)
         at = 0 if "歲運" in topics and not domains and not report else len(domains) if not report else len(sections)
         sections.insert(at, (TITLE["period"], found, False))
         tools.append("period")
@@ -799,17 +870,23 @@ def ask(chart, question, history=(), *, search=None, today=None):
             if "四法" in topics and not report:
                 sections = [(("原局" + t) if t in ("四法比較","分歧裁決") else t, f, extra)
                             for t,f,extra in sections]
-            pos = 0 if "四法" in topics and not report else at+1
+            pos = at+1
             sections.insert(pos, ("歲運四法", _dynamic_finding(readings, detail), False))
             tools.append("period_schools")
     elif ref and ref["years"]:
         notes.append("本題屬原局判斷，不因所選年份改寫")
+    if use_period:
+        sections = [("原局用神" if t == "用神" else t, f, extra) for t,f,extra in sections]
     if report or "覆核" in topics:
-        sections.insert(len(sections) if report else 0, (TITLE["audit"], _audit(chart, core, same), False))
+        title = ("原局" if use_period else "") + TITLE["audit"]
+        sections.insert(len(sections) if report else 0, (title, _audit(chart, core, same), False))
         tools.append("audit")
 
+    if use_period and not readings and not report:
+        sections, tools, linked = [(TITLE["period"], found, False)], ["period"], []
+        schools = None
     citations, tail = [], []
-    queries = _queries(chart, core, topics, q) if search else []
+    queries = _queries(chart, core, topics, q) if search and (not use_period or readings or report) else []
     if queries:
         citations, failed = _cite(search, queries)
         tools.append("search")
@@ -825,11 +902,20 @@ def ask(chart, question, history=(), *, search=None, today=None):
 
     pillars = "、".join(f"{ROLE[k]}柱{p['ganzhi'] if p else '未知'}" for k, p in chart["pillars"].items())
     main = [(t, f) for t, f, extra in sections if not extra]
-    blocks = ["直接回答：" + "；".join(f"{t} – {f['conclusion'].rstrip('。')}" for t, f in main[:4]) + "。",
+    if use_period:
+        # Always lead with the requested scope, including an out-of-range request.
+        direct = [("歲運分段", found["conclusion"])] + [(t,f["conclusion"]) for t,f in main if t in domains]
+    elif report:
+        direct = [(t,f["conclusion"]) for t,f in main if t in ("旺衰","格局","用神")]
+    elif "四法" in topics:
+        direct = [("原局用神", final["summary"])]
+        if method:
+            direct.append((method["name"] + "依據", method["summary"]))
+    else:
+        direct = [(t,f["conclusion"]) for t,f in main[:4]]
+    blocks = [("綜合報告：" if report else "直接回答：") +
+              "；".join(f"{t} – {msg.rstrip('。')}" for t,msg in direct) + "。",
               f"命盤：{pillars}。日主{chart['day_master']['stem']}{ZH[chart['day_master']['element']]}。"]
-    if report:
-        blocks[0] = "綜合報告：" + "；".join(
-            f"{t} – {f['conclusion'].rstrip('。')}" for t, f in main if t in ("旺衰", "格局", "用神")) + "。"
     if notes:
         blocks.append("說明：" + "；".join(notes) + "。")
     cap = None if detail else 5
@@ -845,6 +931,7 @@ def ask(chart, question, history=(), *, search=None, today=None):
         blocks.append("【來源】\n" + "\n".join(tail))
     years = ref["years"] if ref else []
     return dict(headline=blocks[0], notes=notes, schools=schools, arbitration=ruling, period_schools=readings,
+                conclusion=final, period_conclusions=conclusions,
                 sections=[dict(title=t, linked=extra, **f) for t, f, extra in sections],
                 question=question, answer="\n\n".join(blocks), topics=topics, tools=tools, citations=citations,
                 year=years[0] if years else None, years=list(years),

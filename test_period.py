@@ -29,18 +29,25 @@ def test_same_ganzhi_across_decade_boundary_has_separate_assessments():
 
 
 def test_period_can_interrupt_natal_use_without_changing_the_chart():
-    chart = chart_for(2)
+    chart = chart_for(34)
     core = analyze_core(chart)
     decade = analyze_period(chart, core, 2)
-    annual = analyze_period(chart, core, 2, 1)
-    assert decade["status"] == "retained" and decade["primary"] == "fire"
+    annual = analyze_period(chart, core, 2, 0)
+    assert decade["status"] == "retained" and decade["primary"] == "water"
     assert annual["status"] == "withdrawn" and not annual["primary"]
-    assert annual["remedy"]["adverse"] == ["fire"]
+    assert annual["remedy"]["adverse"] == ["wood"]
     assert any(e["scope"] == "dynamic" for e in annual["transform"]["events"])
-    assert any(p["after"]["positions"] == ["annual.branch", "decade.branch"] for p in annual["changes"])
-    assert core["yongshen"]["decision"]["primary"] == "fire"
+    assert core["yongshen"]["decision"]["primary"] == "water"
     assert analyze_period(chart, core, 2) == decade
     assert not any("annual" in p for p in decade["transform"]["columns"])
+
+
+def test_period_columns_can_connect_directly_without_a_natal_preference():
+    chart = chart_for(2)
+    annual = analyze_period(chart, analyze_core(chart), 2, 1)
+    assert annual["status"] == "unresolved" and not annual["primary"]
+    assert annual["remedy"]["adverse"] == ["fire"]
+    assert any(p["after"]["positions"] == ["annual.branch", "decade.branch"] for p in annual["changes"])
 
 
 def test_period_response_has_real_positions_not_added_to_birth_counts():

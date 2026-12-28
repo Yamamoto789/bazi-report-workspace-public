@@ -157,10 +157,10 @@ def _screen(chart, strength, pattern, climate, peer, exceptional, rel, result):
                      for k in ("stem_element", "branch_element"))
     if climate["status"] == "review":
         reasons.append("climate_split")
-    result["climate"] = list(climate["missing"] or climate["constraints"])
+    result["climate"] = list(climate["direction"])
+    if len(climate["constraints"]) > 1:
+        result["climate_opposed"] = list(climate["constraints"])
     result["climate_visible"] = sum(counts[e] for e in result["climate"])
-    if len(climate["missing"]) > 1:
-        reasons.append("climate_conflict")
     # Two equally prominent, controlling elements. The bridge lies between
     # them in the generation cycle. Keep the actual pair for the review.
     top = max(counts.values())
@@ -199,9 +199,11 @@ def _screen(chart, strength, pattern, climate, peer, exceptional, rel, result):
         # An impaired direction does not erase a different compatible option.
         common -= set(check["restricted"])
         result["review_pool"] = sorted(common)
-    # Rank compatible directions only. Seasonal checks never invent a new candidate.
+    # Rank compatible directions only. Seasonal checks never invent a new candidate,
+    # and opposite seasonal needs cannot rank one.
     lead = next((check["element"] for check in climate["checks"]
-                 if check["state"] in ("absent", "hidden") and check["element"] in common), None)
+                 if check["state"] in ("absent", "hidden") and check["element"] in common
+                 and len(climate["constraints"]) < 2), None)
     if lead and len(common) > 1:
         result["climate_first"] = lead
     if reasons:
@@ -245,6 +247,10 @@ def yongshen_lines(result, lang):
         count = result["climate_visible"]
         lines.append(f"调候 · {result['month']}月查{climate}，明见 {count} 处。" if zh else
                      f"Season · Check {climate} in {result['month']} month, {count} visible.")
+    elif result.get("climate_opposed"):
+        needs = names(result["climate_opposed"])
+        lines.append(f"调候 · {result['month']}月所需{needs}相反，不单独定向。" if zh else
+                     f"Season · {result['month']} month calls for both {needs}. No single direction is taken.")
     if result["bridge"]:
         chain = [result["pair"][0], *result["bridge"], result["pair"][1]]
         count = result["bridge_visible"]

@@ -65,7 +65,8 @@ def claims(chart, turn):
     exact = (rf"^(?:四柱|命造|此造)?[：:]?{pillars}[，,:：]" if all(chart["pillars"].values()) else "(?!)")
     primary = ZH.get(state.get("primary"))
     if primary and "yongshen" in tools:
-        rows.append(Claim("primary", f"本盤原局首選{primary}", "個案",
+        grade = "條件性候選" if state.get("tier") == "provisional" else "首選"
+        rows.append(Claim("primary", f"本盤原局{grade}{primary}", "個案",
                           rf"(?:{scope}|{exact})(?:(?:首选|用神为|用神取|首取){primary}|(?:取|以){primary}为用神)$",
                           rf"(?:{scope}|{exact})(?:不宜用|忌用|忌|不喜|不宜|不可用){primary}$", exact))
     if "strength" in tools and state.get("strength") in ("strong", "weak"):

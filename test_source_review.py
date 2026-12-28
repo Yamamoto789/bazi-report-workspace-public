@@ -30,7 +30,7 @@ def checks(turn):
 
 
 def test_independent_search_mixed_sources_and_book_filter(monkeypatch):
-    library=shelf(monkeypatch,"用神先看\n月令。辛金生未月，取火為用神。","用神不看月令。")
+    library=shelf(monkeypatch,"用神先看\n月令。辛金生未月，取木為用神。","用神不看月令。")
     c=chart_for(2)
     result=consult(c,"用神",[],library)
     rows=checks(result)
@@ -46,14 +46,14 @@ def test_independent_search_mixed_sources_and_book_filter(monkeypatch):
 
 
 @pytest.mark.parametrize("snippet,expected",[
-    ("庚申癸未辛亥己丑，取火為用神。","supports"),
-    ("庚申癸未辛亥己丑，忌火。","opposes"),
-    ("庚申癸未辛亥己丑，喜火。","insufficient"),
-    ("庚申癸未辛亥乙丑，忌火。","insufficient"),
-    ("辛金生未月，忌火。","insufficient"),
-    ("若庚申癸未辛亥己丑，忌火。","insufficient"),
-    ("庚申癸未辛亥己丑，忌火？","insufficient"),
-    ("庚申癸未辛亥己丑，忌火","insufficient"),
+    ("庚申癸未辛亥己丑，取木為用神。","supports"),
+    ("庚申癸未辛亥己丑，忌木。","opposes"),
+    ("庚申癸未辛亥己丑，喜木。","insufficient"),
+    ("庚申癸未辛亥乙丑，忌木。","insufficient"),
+    ("辛金生未月，忌木。","insufficient"),
+    ("若庚申癸未辛亥己丑，忌木。","insufficient"),
+    ("庚申癸未辛亥己丑，忌木？","insufficient"),
+    ("庚申癸未辛亥己丑，忌木","insufficient"),
 ])
 def test_full_pillars_required(monkeypatch,snippet,expected):
     result=consult(chart_for(2),"用神",[],shelf(monkeypatch,snippet))
