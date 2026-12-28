@@ -12,6 +12,7 @@ from bazi_schools import analyze_schools
 from chart_model import CHECKS, providers
 from private_library import current, index_path
 from source_review import LABEL, review
+from rule_graph import STATUS, neighborhood, new_graph
 
 SUGGESTIONS = ("為什麼這樣取用神？", "格局有何反證？", "四法比較", "綜合報告")
 
@@ -41,7 +42,9 @@ def consult(chart, question, past, library=None, book=None):
     today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
     result = ask(chart, question, past, search=search if library else None, today=today)
     if library:
-        checks, rejected = review(chart, result, library, book)
+        graph = new_graph()
+        checks, rejected = review(chart, result, library, book, graph=graph)
+        result["graph"] = graph
         result["review"] = checks
         result["citations"] = [r for r in result["citations"] if r["id"] not in rejected]
         if rejected:
@@ -127,7 +130,17 @@ def _lines(rows):
         st.text("\n".join("・" + row for row in dict.fromkeys(rows)))
 
 
-def _schools_panel(result):
+def _schools_panel(result, ruling=None):
+    if ruling:
+        st.markdown("**分歧裁決**")
+        st.text(ruling["summary"])
+        st.text(ruling["engine"]["note"])
+        with st.expander("裁決依據與翻案條件"):
+            _lines([a["reason"] for a in ruling["assessments"]])
+            _lines(ruling["evidence"])
+            st.caption("反證與限制")
+            _lines([x for x in ruling["counter"] if x != ruling["engine"]["note"]])
+            _lines(ruling["conditions"])
     st.markdown("**原局四法**　" + result["summary"])
     st.caption(f"有 {len(result['compared'])} 法提出方向。各法共用命盤資料，交集不代表獨立驗證。")
     names = {m["id"]:m["name"] for m in result["methods"]}
@@ -151,15 +164,17 @@ def _show_turn(turn, tr):
     st.text(turn["headline"])
     _lines(turn["notes"])
     for item in turn["sections"]:
+        if item["title"] == "分歧裁決":
+            continue
         _lines(item["rows"])
         _lines(item["limits"])
     basis, objections, sources = st.tabs([tr("命盤依據","Evidence"), tr("反證","Counterevidence"),
                                         tr("古籍核對","Source review")])
     with basis:
         if turn.get("schools"):
-            _schools_panel(turn["schools"])
+            _schools_panel(turn["schools"], turn["arbitration"])
         for item in turn["sections"]:
-            if item["title"] == "四法比較":
+            if item["title"] in ("四法比較", "分歧裁決"):
                 continue
             with st.expander(item["title"] + " · " + item["conclusion"], expanded=item is turn["sections"][0]):
                 _lines(item["evidence"])
@@ -173,6 +188,7 @@ def _show_turn(turn, tr):
     with sources:
         if turn.get("review"):
             st.text(turn["answer"].partition("【來源】")[2].strip())
+            _graph_panel(turn["graph"])
             _review_panel(turn["review"], tr)
         else:
             st.caption(tr("本輪未查書。啟用本機書庫後重新提問即可核對。", "No books consulted this turn."))
@@ -241,11 +257,19 @@ def agent_panel(chart, identity, provider, tr):
                 st.warning(tr("請輸入問題。", "Enter a question."))
     if question:
         turn = consult(chart, question, history, library, book)
+        if history:
+            history[-1].pop("graph", None)
+        for key in ("qa_graph_topic", "qa_graph_item", "qa_graph_filter"):
+            state.pop(key, None)
         history.append(turn)
         del history[:-12]
         state.pop("qa_passages", None)
     if not history:
-        _schools_panel(analyze_schools(chart))
+        from bazi_arbitration import arbitrate
+        from bazi_core import analyze_core
+        core = analyze_core(chart)
+        methods = analyze_schools(chart, core)
+        _schools_panel(methods, arbitrate(chart, core, methods))
         return
     if len(history) > 1:
         with st.expander(f"先前對話 · {len(history)-1} 輪"):
@@ -263,6 +287,46 @@ def agent_panel(chart, identity, provider, tr):
         _show_turn(latest, tr)
         _model_panel(latest, provider, tr, chart)
     st.button(tr("清除對話", "Clear conversation"), key="qa_clear", on_click=_reset_history)
+
+
+def _graph_panel(graph):
+    rules, mentions, nodes = graph["rules"], graph["mentions"], graph["nodes"]
+    with st.expander(f"古籍知識圖譜 · {len(rules)} 條規則 · {len(mentions)} 處關係片語"):
+        st.caption("限本輪已核對的書籍。關係片語只供查閱，喜忌和通則均不能直接證明本盤首選。")
+        if not rules and not mentions:
+            st.text("未辨認出可追溯的規則或關係。")
+            return
+        opposite = [rid for c in graph["conflicts"] for rid in c["positive"] + c["negative"]]
+        groups = {"所有規則":rules, "正反並見":opposite, "關係片語":mentions}
+        mode = st.selectbox("查看範圍", [k for k,v in groups.items() if v], key="qa_graph_topic")
+        word = st.text_input("搜尋術語或條件", key="qa_graph_filter", max_chars=40)
+        from private_library import normalize
+        term = normalize(word)
+        items = [rid for rid in groups[mode] if not term or term in normalize(
+            nodes[nodes[rid]["source"]]["quote"] + nodes.get("topic-"+nodes[rid]["topic"],{}).get("label",""))]
+        if not items:
+            st.text("沒有符合的原文。")
+            return
+        position = {key: n for n, key in enumerate(items, 1)}
+        def label(rid):
+            node = nodes[rid]
+            topic = nodes.get("topic-"+node["topic"],node)["label"]
+            return f"{position[rid]} · {topic} · {STATUS[node['status']]} · {nodes[node['source']]['label']}"
+        rid = st.selectbox("規則與出處", items, format_func=label, key="qa_graph_item")
+        item = nodes[rid]
+        st.graphviz_chart(neighborhood(graph, rid))
+        st.text(item["reason"])
+        _lines(item["checks"])
+        if item["override"]:
+            st.text("例外後句 · " + item["override"])
+        for key in [rid] + [e["end"] for e in graph["edges"]
+                            if e["start"] == rid and e["relation"] == "contradicts"]:
+            src = nodes[nodes[key]["source"]]
+            p = src["provenance"]
+            st.text(("出處" if key == rid else "相反論述") +
+                    f" · 《{p['book']}》{p['title']} · {p['edition']} · L{p['line']}–{p['end']} · " +
+                    " / ".join(p["ids"]))
+            st.text(src["quote"])
 
 
 def _review_panel(checks, tr):
@@ -286,5 +350,5 @@ def _show_passage(row, prefix=""):
 
 
 def _reset_history():
-    for key in ("qa_history", "qa_passages", "qa_question", "qa_lookup"):
+    for key in ("qa_history", "qa_passages", "qa_question", "qa_lookup", "qa_graph_topic", "qa_graph_item", "qa_graph_filter"):
         st.session_state.pop(key, None)

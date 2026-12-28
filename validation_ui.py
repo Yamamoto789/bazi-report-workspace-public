@@ -23,6 +23,8 @@ def evaluate_files(files):
 
 def review_panel(tr):
     sheets = _comparison(tr)
+    if st.toggle(tr("專業評測與校準", "Professional calibration"), key="show_calibration"):
+        _calibration_panel(tr, sheets)
     if st.toggle(tr("纠错纪录与重跑", "Corrections and engine reruns"), key="show_expert_ledger"):
         ledger_panel(tr, sheets)
 
@@ -81,3 +83,40 @@ def _comparison(tr):
                        json.dumps(report, ensure_ascii=False, indent=2), file_name="comparison.json",
                        mime="application/json", on_click="ignore")
     return sheets
+
+
+def _calibration_panel(tr, sheets):
+    from professional_calibration import blind_form
+    st.download_button(tr("下載校準盲表 · 84 例", "Download calibration form · 84 cases"),
+                       blind_form(), file_name="review84.html", mime="text/html", on_click="ignore")
+    from expert_ui import FIELD_NAMES
+    from professional_calibration import evaluate
+    st.caption(tr("請兩位覆核者各自填寫一份 84 例盲表。48 例估計相符率，另 36 例保留驗證。每項只計雙方共識。",
+                  "Use two independent 84-case sheets. Fit on 48, test on 36. Only shared labels count."))
+    if len(sheets) != 2:
+        return
+    try:
+        report = evaluate(sheets)
+    except ValueError:
+        st.warning(tr("限兩份自報專業覆核者的校準盲表，模型或規則標註不納入。", "Use two self-declared professional sheets only."))
+        return
+    st.caption(tr("資歷及獨立性未驗證。相符包含雙方暫緩，請一併看作答數。估計只用於離線評測，不更改用神。",
+                  "Credentials and independence unverified. Agreement includes deferrals. Offline evaluation only."))
+    rows = []
+    for key, stats in report["metrics"].items():
+        test = stats["test"]
+        rows.append({tr("項目","Field"):tr(*FIELD_NAMES[key]), tr("校準共識","Fit"):stats["fit"]["n"],
+                     tr("驗證共識","Test"):test["n"], tr("驗證相符","Matched"):test["matched"],
+                     tr("作答","Answered"):test["answered"], tr("分歧","Disputed"):test["disputed"],
+                     tr("缺標","Missing"):test["missing"], "Brier":test["brier"],
+                     tr("基準 Brier","Baseline Brier"):test["baseline_brier"]})
+    st.dataframe(rows, hide_index=True)
+    st.caption(tr("兩組各至少 5 例共識才計 Brier。越低代表相符率估計越接近保留組結果。基準採校準組整體估計。",
+                  "Brier requires 5 consensus cases per split. Lower is better. Baseline uses pooled fit data."))
+    with st.expander(tr("查看保留組差異", "Inspect held-out differences")):
+        for row in report["rows"]:
+            if row["split"]=="test" and not row["match"]:
+                st.text(f"{row['pillars']} · {tr(*FIELD_NAMES[row['field']])} · {row['expected']} / {row['actual']}")
+    st.download_button(tr("下載校準與逐例驗證報告", "Download calibration results"),
+                       json.dumps(report, ensure_ascii=False, indent=2), file_name="calibration.json",
+                       mime="application/json", on_click="ignore")

@@ -70,3 +70,23 @@ def test_workspace_book_and_model_boundaries(monkeypatch):
     assert "period" in app.session_state["qa_history"][-1]["tools"]
     app.toggle(key="qa_library").set_value(False).run()
     assert not app.exception and not app.session_state["qa_history"]
+
+
+@pytest.mark.parametrize("question",["哪一法優先？", "哪一法优先？", "分歧裁決", "流派裁决的反例呢？", "優先取法"])
+def test_ruling_leads_but_cannot_replace_baseline(question):
+    chart = chart_for(2)
+    turn = ask(chart, question)
+    assert turn["sections"][0]["title"]=="分歧裁決"
+    assert turn["arbitration"]["engine"]["relation"]=="different"
+    assert turn["arbitration"]["element"]=="wood" and turn["state"]["primary"]=="fire"
+    assert "既有決策" in turn["answer"]
+    assert ask(chart,"反證呢？",[turn])["arbitration"]==turn["arbitration"]
+
+
+def test_arbitration_answer_can_defer_without_hiding_candidates():
+    turn = ask(chart_for(32), "四法分歧怎麼裁決？")
+    assert turn["arbitration"]["status"] == "deferred"
+    assert turn["arbitration"]["method"] is None
+    assert turn["schools"]["status"] == "divergent"
+    assert turn["arbitration"]["school_conflicts"]==turn["schools"]["conflicts"]
+    assert turn["arbitration"]["conditions"]

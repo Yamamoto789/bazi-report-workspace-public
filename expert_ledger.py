@@ -35,7 +35,8 @@ def _review_cases():
 
 # Any other four pillars could belong to a client, so the ledger refuses them.
 REVIEW_CASES = frozenset(_review_cases())
-CASES = REVIEW_CASES | set(SAMPLE) | {row["pillars"] for row in read_json(FORM)}
+CALIBRATION_CASES = frozenset(read_json(ROOT / "docs" / "calibration-cases.json"))
+CASES = REVIEW_CASES | CALIBRATION_CASES | set(SAMPLE) | {row["pillars"] for row in read_json(FORM)}
 
 
 def _fingerprint():
@@ -279,7 +280,8 @@ def summarize(ledger):
             accepted = signed[-1]["before"] if signed and not REASONS[signed[-1]["reason"]] else None
             items.append(dict(pillars=text, field=field, target=target, history=values,
                               status=status(target, values, accepted), corrections=[c["id"] for c in linked],
-                              case_set="review_36" if text in REVIEW_CASES else "development"))
+                              case_set="review_36" if text in REVIEW_CASES else
+                              "calibration_48" if text in CALIBRATION_CASES else "development"))
     for c in ledger["corrections"]:
         now = _value(ledger, len(runs), c["pillars"], c["field"])
         corrections.append(dict(c, after=now, state=correction_state(c, now),

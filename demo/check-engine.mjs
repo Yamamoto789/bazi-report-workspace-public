@@ -6,7 +6,7 @@ import {fileURLToPath} from "node:url";
 import vm from "node:vm";
 import {loadPyodide} from "pyodide";
 
-const dir = new URL("../tmp/bazi-demo/dist/",import.meta.url);
+const dir = new URL(process.env.BAZI_DEMO_URL || "../tmp/bazi-demo/dist/",import.meta.url);
 const load = path => readFileSync(new URL(path,dir));
 const base = {date:"1980-08-06",time:"02:32",zone:"Asia/Shanghai",gender:"Male",sect:2};
 const ny = {zone:"America/New_York",date:"2021-11-07",time:"01:30"};
@@ -58,7 +58,8 @@ const chats = [
   {...base,question:"綜合報告"},
   {...base,question:"未來9999999999999999999年呢？"},
   {sample:32,question:"原局四法比較"},
-  {sample:13,question:"多流派有分歧嗎？"}
+  {sample:13,question:"多流派有分歧嗎？"},
+  {sample:2,question:"哪一法優先？"}
 ];
 let history=[];
 for (const [n,input] of chats.entries()){
@@ -73,7 +74,11 @@ for (const [n,input] of chats.entries()){
   assert.ok(turn.answer && turn.tools.length && !turn.citations.length);
   if(n===2) assert.ok(turn.tools.includes("audit") && turn.year===2002);
   if(n===4) assert.equal(turn.years.length,10);
-  if(n>=5) {
+  if(n===7) {
+    assert.equal(turn.sections[0].title,"分歧裁決");
+    assert.equal(turn.arbitration.engine.relation,"different");
+  }
+  if(n===5||n===6) {
     assert.equal(turn.schools.status,n===5?"divergent":"partial");
     assert.ok(turn.schools.conflicts.length && turn.sections[0].counter.length);
   }

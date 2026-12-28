@@ -180,7 +180,8 @@ def read_sheet(sheet):
 
 
 def read_decision(pillars):
-    core = analyze_core(synthetic_chart(pillars))
+    chart = synthetic_chart(pillars)
+    core = analyze_core(chart)
     decision = core["yongshen"].get("decision")
     if not isinstance(decision, dict) or not {"tier", "primary", "alternatives", "reasons"} <= set(decision):
         raise ValueError("Engine does not provide a complete yongshen decision")
@@ -193,7 +194,10 @@ def read_decision(pillars):
     result["reassessment"] = core.get("strength", {}).get("second_pass")
     result["thermal"] = core.get("climate", {}).get("thermal")
     if "transform" in core:
-        result["layers"] = assessment(core)
+        from bazi_arbitration import arbitrate
+        ruling = arbitrate(chart, core)
+        result["arbitration"] = {k: ruling[k] for k in ("method", "element", "status")}
+        result["layers"] = assessment(core, ruling)
         result["transform"] = core["transform"]
     result["remedy"] = core["yongshen"].get("remedy")
     result["helper_check"] = core["yongshen"].get("helper_check")

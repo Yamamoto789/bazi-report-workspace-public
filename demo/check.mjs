@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
-const dir = new URL('../tmp/bazi-demo/dist/', import.meta.url);
+const dir = new URL(process.env.BAZI_DEMO_URL || '../tmp/bazi-demo/dist/', import.meta.url);
 const load = file => fs.readFileSync(new URL(file, dir), 'utf8');
 const tabs = ['relief','flow','transform'].map(tab=>({dataset:{tab},setAttribute(){}}));
 const html = load('index.html');
@@ -19,6 +19,8 @@ let n=0;
 for(const [i,c] of cases.entries()){
   elements.sample.onchange({target:{value:i}});
   assert.equal(elements.schoolSummary.textContent,c.schools.summary);
+  assert.ok(elements.arbitration.innerHTML.includes(c.arbitration.summary));
+  assert.ok(elements.arbitration.innerHTML.includes(c.arbitration.engine.note));
   assert.equal(elements.methods.innerHTML.match(/<details>/g).length,4);
   for(const clash of c.schools.conflicts) assert.ok(elements.conflicts.innerHTML.includes(clash.reason));
   for(const [di,d] of c.cycles.entries()){

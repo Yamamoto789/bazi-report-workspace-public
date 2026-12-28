@@ -15,11 +15,12 @@ LAYERS = {
               "none", "review"),
     "reach": (*GRADES, "none", "review"),
     "bridge": (*GRADES, "none", "review"),
+    "school": ("balance", "pattern", "climate", "remedy", "defer"),
 }
-NAMES = ("旺衰", "格局", "调候首干", "合化成立", "主要失衡", "制化位置", "制化效力", "通关")
+NAMES = ("旺衰", "格局", "调候首干", "合化成立", "主要失衡", "制化位置", "制化效力", "通关", "优先取法")
 
 
-def assessment(core):
+def assessment(core, ruling=None):
     y = core["yongshen"]
     r = y["remedy"]
     pressures = r["pressures"]
@@ -29,13 +30,16 @@ def assessment(core):
                                       "blocked" if y.get("selection") == "blocked" else "unresolved")
     events = core["transform"]["events"]
     states = {x["state"] for x in events}
-    return dict(strength=core["strength"]["status"], pattern=pattern,
+    result = dict(strength=core["strength"]["status"], pattern=pattern,
                 climate=core["climate"].get("priority") or "review",
                 transformation="yes" if "transformed" in states else
                 "review" if {"pending", "contested"} & states or core["transform"]["status"] == "withheld" else "no",
                 pressure=selected.get("path", "tie" if len(pressures) > 1 else default),
                 actor=selected.get("actor") or default, reach=selected.get("grade", default),
                 bridge=(r["bridge"] or {}).get("grade", "review" if r["hold"] else "none"))
+    if ruling is not None:
+        result["school"] = ruling["method"] or "defer"
+    return result
 
 
 def compare_layers(labels, actual):

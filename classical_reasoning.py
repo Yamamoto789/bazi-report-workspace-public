@@ -193,7 +193,32 @@ def _stance(claim, body):
     return None
 
 
-def interpret(claim, frame, chart, state):
+def proposition(claim, frame):
+    """Return the premise and the direction *before* applying any exception."""
+    status = _stance(claim, frame.body)
+    if status:
+        return frame.premise, status
+    match = re.fullmatch(r"(.+?)(?:[，,](?:则|当|乃)?|则)([^，,]+)", frame.body)
+    if not match:
+        return None
+    cond, assertion = match.groups()
+    status = _stance(claim, assertion)
+    if status:
+        return "，".join(x for x in (frame.premise, cond) if x), status
+    return None
+
+
+def exception_parts(text):
+    exc = re.sub("^" + EXCEPT, "", text)
+    match = re.fullmatch(r"(.+?)(?:[，,]?(?:则|反)|[，,])(.+)", exc)
+    if match:
+        return match.groups()
+    if exc.endswith("除外"):
+        return exc[:-2], "除外"
+    return "", exc
+
+
+def interpret(claim, frame, chart, state, *, parsed=None):
     """Resolve a bounded proposition. Unparsed qualifications cannot vote."""
     subject = frame.premise
     body = frame.body
@@ -219,34 +244,21 @@ def interpret(claim, frame, chart, state):
                       or (chart["meta"].get("solar") or {}).get("near_boundary")):
             applicable = None
     else:
-        prefix = subject
-        status = _stance(claim, body)
-        if not status:
-            match = re.fullmatch(r"(.+?)(?:[，,](?:则|当|乃)?|则)([^，,]+)", body)
-            if not match:
-                return None
-            cond, assertion = match.groups()
-            status = _stance(claim, assertion)
-            if not status:
-                return None
-            prefix = "，".join(x for x in (prefix, cond) if x)
+        parsed = parsed or proposition(claim, frame)
+        if not parsed:
+            return None
+        prefix, status = parsed
         applicable, notes = _conditions(prefix, chart, state)
     reason = "明示取捨" if claim.scope == "個案" else "條件符合" if notes else "通則陳述"
     if status == "analogy":
         reason = "缺少完整四柱，不能推定個案"
     if claim.code == "strength" and any(re.search("身[强弱旺]|日[元主][强弱旺]", n) for n in notes):
         applicable = None  # A strength premise cannot independently verify itself.
+    excluded = applicable is False
     if applicable is not True:
         status, reason = "unresolved", "前提不符或未明"
     if frame.exception:
-        exc = re.sub("^" + EXCEPT, "", frame.exception)
-        match = re.fullmatch(r"(.+?)(?:[，,]?(?:则|反)|[，,])(.+)", exc)
-        if match:
-            cond, consequence = match.groups()
-        elif exc.endswith("除外"):
-            cond, consequence = exc[:-2], "除外"
-        else:
-            cond, consequence = "", exc
+        cond, consequence = exception_parts(frame.exception)
         active, tests = _conditions(cond, chart, state)
         notes += ["例外 · " + t for t in tests]
         if claim.code == "strength" and re.search("身[强弱旺]|日[元主][强弱旺]", cond):
@@ -257,10 +269,13 @@ def interpret(claim, frame, chart, state):
             status, reason = "unresolved", "例外或轉折待核"
         else:
             revised = _stance(claim, (exact.group() if exact else "") + consequence)
+            excluded = consequence == "除外"
             status = revised or "unresolved"
-            reason = "例外成立，依後句" if revised else "例外成立，原句不適用"
+            reason = ("例外成立，依後句" if revised else
+                      "例外成立，原句不適用" if excluded else "例外成立，後句尚待核對")
     if claim.code == "selection" and "月无用神" in body and status == "supports":
         notes.append("另列月令無用神時的取法，僅核對先查月令")
     if frame.uncertain:
         status, reason = "unresolved", "語境或指代未明"
-    return dict(status=status, reason=reason, conditions=notes, quote=frame.quote, offset=frame.offset)
+    return dict(status=status, reason=reason, conditions=notes, quote=frame.quote, offset=frame.offset,
+                excluded=excluded and not frame.uncertain)

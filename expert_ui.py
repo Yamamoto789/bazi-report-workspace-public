@@ -6,7 +6,7 @@ import expert_ledger as ledger_io
 FIELD_NAMES = dict(decision=("首选或暂缓", "Final choice"), strength=("旺衰", "Strength"), pattern=("格局", "Pattern"),
                    climate=("调候首干", "Climate stem"), transformation=("合化成立", "Transformation"),
                    pressure=("主要失衡", "Main imbalance"), actor=("制化位置", "Remedy position"),
-                   reach=("制化效力", "Remedy reach"), bridge=("通关", "Bridge"))
+                   reach=("制化效力", "Remedy reach"), bridge=("通关", "Bridge"), school=("优先取法", "Priority method"))
 STATUS_NAMES = dict(regression=("回归", "Regression"), not_evaluated=("无法重跑", "Not evaluated"),
                     unresolved=("未解", "Unresolved"), fixed=("已修复", "Fixed"),
                     waived=("保留差异", "Kept difference"), stable=("一直相符", "Always matched"))
@@ -23,6 +23,7 @@ VALUE_NAMES = dict(
     wood="木", fire="火", earth="土", metal="金", water="水", defer="暂缓", strong="偏强", weak="偏弱", balanced="中和",
     review="待核", unresolved="未定", blocked="受阻", exceptional="外格另查", yes="有", no="无", wealth="财重",
     authority="官杀重", output="食伤重", peers="比劫重", resource="印重", tie="并重", none="不适用", effective="有力",
+    balance="扶抑", pattern="格局", climate="调候", remedy="病药",
     limited="受限", missing="缺位",
     **{f"{r}.{k}": a + b for r, a in zip(("year", "month", "day", "hour"), "年月日时")
        for k, b in (("stem", "干"), ("branch", "支"))})

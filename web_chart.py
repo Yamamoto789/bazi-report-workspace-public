@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from bazi_engine import calculate_bazi, current_luck_index, derive_column, local_time_status
 from bazi_core import analyze_core
+from bazi_arbitration import arbitrate
 from bazi_period import analyze_period
 from bazi_schools import analyze_schools
 
@@ -40,7 +41,9 @@ def view(c, di, yi):
     for n, d in enumerate(c["luck"]["da_yun"]):
         cycles.append(dict(**pack(c, a, n, None), years=[
             pack(c, a, n, j) for j in range(len(d["liu_nian"]))]))
-    return dict(schools=analyze_schools(c, a), default=[di, yi], pillars=[column(p) for p in c["pillars"].values()],
+    methods = analyze_schools(c, a)
+    return dict(schools=methods, arbitration=arbitrate(c, a, methods),
+                default=[di, yi], pillars=[column(p) for p in c["pillars"].values()],
                 strength=a["strength"]["status"], pattern=y.get("pattern_god"),
                 primary=y["decision"]["primary"], tier=y["decision"]["tier"],
                 cycles=cycles, events=events(a["transform"]))

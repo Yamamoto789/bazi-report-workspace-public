@@ -41,7 +41,7 @@ _HANT = str.maketrans(
     "財給寫聽覺帳層壞樂東興簡體沖")
 
 TOPICS = {
-    "四法": r"四法|四種取法|各派|流派|各法|分歧|四[派家]|異同|扶抑|(?:格局|病藥|調候)法",
+    "四法": r"裁決|優先取法|哪一?法優先|先用哪一?法|先採哪一?法|流派取捨|哪一?派優先|取法先後|四法|四種取法|各派|流派|各法|分歧|四[派家]|異同|扶抑|(?:格局|病藥|調候)法",
     "旺衰": r"旺衰|身[強弱旺]|強弱|日主|得令|通根|根氣|偏[強弱]|司令",
     "格局": r"格局|[成破取定]格|什麼格|(?:正官|七殺|[正偏]?財|[正偏]?印|食神|傷官|建祿|祿刃|羊刃|月劫)格|相神",
     "外格": r"外格|專旺|化氣格|從[強弱財殺兒勢格旺]",
@@ -100,7 +100,7 @@ def _t(text):
 
 
 def _normal(question):
-    return _t(question).replace("甚麼", "什麼").replace("什么", "什麼")
+    return _t(question).replace("甚麼", "什麼").replace("什么", "什麼").replace("优", "優").replace("采哪", "採哪")
 
 
 def _names(elements):
@@ -733,7 +733,7 @@ def ask(chart, question, history=(), *, search=None, today=None):
     sections = [(TITLE[t], f, t in linked) for t, f in findings.items()]
     tools = list(findings)
 
-    schools = None
+    schools = ruling = None
     if report or "四法" in topics:
         from bazi_schools import analyze_schools
         schools = analyze_schools(chart, core)
@@ -753,7 +753,14 @@ def ask(chart, question, history=(), *, search=None, today=None):
             comparison["counter"] = list(dict.fromkeys(method["counter"] + comparison["counter"]))
             comparison["limits"] += method["conditions"]
         sections.insert(len(sections) if report else 0, ("四法比較", comparison, False))
-        tools.append("schools")
+        from bazi_arbitration import arbitrate
+        ruling = arbitrate(chart, core, schools)
+        finding = _finding(ruling["summary"],
+                           [a["reason"] for a in ruling["assessments"]] + ruling["evidence"],
+                           ruling["counter"], ruling["conditions"], [ruling["engine"]["note"]])
+        first = re.search(r"裁決|優先|先用哪|先採哪", q)
+        sections.insert(len(sections) if report else (0 if first else 1), ("分歧裁決", finding, False))
+        tools.extend(("schools", "arbitration"))
 
     domains = [t for t in topics if t in DOMAINS]
     for topic in reversed(domains):
@@ -808,7 +815,7 @@ def ask(chart, question, history=(), *, search=None, today=None):
     if tail:
         blocks.append("【來源】\n" + "\n".join(tail))
     years = ref["years"] if ref else []
-    return dict(headline=blocks[0], notes=notes, schools=schools,
+    return dict(headline=blocks[0], notes=notes, schools=schools, arbitration=ruling,
                 sections=[dict(title=t, linked=extra, **f) for t, f, extra in sections],
                 question=question, answer="\n\n".join(blocks), topics=topics, tools=tools, citations=citations,
                 year=years[0] if years else None, years=list(years),

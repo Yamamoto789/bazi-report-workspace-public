@@ -13,7 +13,8 @@ from itertools import groupby
 import knowledge_base as kb
 from bazi_agent import ZH
 from bazi_strength import analyze_strength
-from classical_reasoning import interpret, readings
+from classical_reasoning import interpret, readings, proposition
+from rule_graph import add_rule, direction_claim, extract_relations, finish
 from private_library import home, passages
 
 LABEL = {"supports": "支持", "opposes": "相反", "mixed": "正反並見",
@@ -118,7 +119,7 @@ def _chapter_frames(docs):
                           book=docs[0]["book"], title=docs[0]["title"], edition=docs[0]["edition"])
 
 
-def review(chart, turn, library, book=None):
+def review(chart, turn, library, book=None, *, graph=None):
     """Scan all verified chapters, independent of retrieval rank and book order."""
     checks = claims(chart, turn)
     rejected = set()
@@ -131,13 +132,32 @@ def review(chart, turn, library, book=None):
     facts = dict(turn["state"], in_season=strength.get("in_season"),
                  rooted=bool(strength["roots"]) if "roots" in strength else None)
     results = {c.code:{} for c in checks}
+    methods = [Claim(k, label, "通則", yes, no) for k,(label,yes,no) in METHODS.items()]
+    personal = [c for c in checks if c.scope == "個案"]
     for docs in _verified_chapters(library, book, rejected):
         for frame, provenance in _chapter_frames(docs):
-            for claim in checks:
+            if graph is not None:
+                extract_relations(graph, frame, provenance)
+            for claim in personal:
                 hit = interpret(claim, frame, chart, facts)
                 if hit:
                     hit.pop("offset")
                     results[claim.code].setdefault(hit["status"], dict(**hit, **provenance))
+            candidates = [(c, frame) for c in methods if c.code in results or graph is not None]
+            if graph is not None and (extra := direction_claim(frame, Claim)):
+                candidates.append(extra)
+            for claim, statement in candidates:
+                parsed = proposition(claim, statement)
+                if not parsed:
+                    continue
+                if graph is not None:
+                    add_rule(graph, claim, statement, provenance, chart, facts, parsed)
+                if claim.code in results:
+                    hit = interpret(claim, statement, chart, facts, parsed=parsed)
+                    hit.pop("offset")
+                    results[claim.code].setdefault(hit["status"], dict(**hit, **provenance))
+    if graph is not None:
+        finish(graph)
     reports = []
     for claim in checks:
         found = results[claim.code]

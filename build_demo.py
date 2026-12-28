@@ -18,7 +18,7 @@ def chart_for(index):
 
 
 # Only the public rules and the view adapter may enter the browser package.
-MODULES = """bazi_agent bazi_climate bazi_command bazi_core bazi_decision bazi_engine bazi_exceptional
+MODULES = """bazi_agent bazi_arbitration bazi_climate bazi_command bazi_core bazi_decision bazi_engine bazi_exceptional
 bazi_flow bazi_forces bazi_interactions bazi_pattern bazi_peer bazi_period bazi_remedy
 bazi_roles bazi_schools bazi_strength bazi_structure bazi_transform bazi_yongshen solar_clock web_chart""".split()
 
@@ -60,12 +60,16 @@ def package_runtime(dest):
     return zones
 
 
-if __name__ == "__main__":
-    DEST.mkdir(exist_ok=True, parents=True)
-    zones = package_runtime(DEST)
+def build(dest):
+    dest.mkdir(exist_ok=True, parents=True)
+    zones = package_runtime(dest)
     for name in ("index.html", "style.css", "app.js", "input.js", "worker.js"):
-        copyfile(ROOT / "demo" / name, DEST / name)
+        copyfile(ROOT / "demo" / name, dest / name)
     data = dict(version=ENGINE_VERSION, zones=zones, samples=[i for i, _, _ in SAMPLES],
                 cases=[view(chart_for(i), di, yi) for i, di, yi in SAMPLES])
-    (DEST / "cases.js").write_text("const DATA=" + json.dumps(data, ensure_ascii=False,
+    (dest / "cases.js").write_text("const DATA=" + json.dumps(data, ensure_ascii=False,
                                     separators=(",", ":")) + ";\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    build(DEST)

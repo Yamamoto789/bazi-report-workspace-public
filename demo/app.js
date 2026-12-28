@@ -19,6 +19,14 @@ const button=(p,i,active,label)=>'<button data-i="'+i+'" aria-pressed="'+active+
 let active,di=0,yi=null,tab="relief";
 const schoolLabel={insufficient:"證據不足",agreement:"有共同取向",partial:"部分交集",divergent:"取向分歧"};
 const escapeText=s=>s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+function showRuling(ruling){
+ const sections=[["逐法裁決",ruling.assessments.map(a=>a.reason)],["依據",ruling.evidence],
+   ["反證",ruling.counter.filter(x=>x!==ruling.engine.note)],["翻案條件",ruling.conditions]];
+ const content=sections.filter(([,items])=>items.length).map(([title,items])=>
+   '<b>'+title+'</b><ul>'+items.map(x=>'<li>'+escapeText(x)+'</li>').join("")+'</ul>').join("");
+ el("arbitration").innerHTML='<h3>分歧裁決</h3><strong>'+escapeText(ruling.summary)+'</strong><p>'+
+   escapeText(ruling.engine.note)+'</p><details><summary>查看裁決依據與翻案條件</summary>'+content+'</details>';
+}
 function showSchools(result){
  const methods=Object.fromEntries(result.methods.map(m=>[m.id,m.name]));
  el("schoolCount").textContent=schoolLabel[result.status]+" · "+result.compared.length+" 法提出方向";
@@ -34,7 +42,7 @@ function showSchools(result){
  el("conflicts").innerHTML=overlaps.map(s=>'<p>'+escapeText(s)+'</p>').join("")+
    result.conflicts.map(x=>'<p class="clash">'+escapeText(x.reason)+'</p>').join("");
 }
-function showChart(chart){active=chart;[di,yi]=chart.default;showSchools(chart.schools);render()}
+function showChart(chart){active=chart;[di,yi]=chart.default;showSchools(chart.schools);showRuling(chart.arbitration);render()}
 function changeCase(i){showChart(DATA.cases[i])}
 function render(){
  const c=active, d=c.cycles[di], r=yi===null?d:d.years[yi];
