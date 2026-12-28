@@ -1,12 +1,13 @@
-"""Build the offline, synthetic-only web demo. No access to workstation client state."""
+"""Build the static, client-side web demo. No access to workstation client state."""
 import datetime as dt
 import json
 from pathlib import Path
 from shutil import copyfile
+from importlib.metadata import distribution
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
-from bazi_engine import ENGINE_VERSION, calculate_bazi, derive_column
-from bazi_core import analyze_core
-from bazi_period import analyze_period
+from bazi_engine import ENGINE_VERSION, calculate_bazi
+from web_chart import view
 
 ROOT = Path(__file__).resolve().parent
 DEST = ROOT / "tmp" / "bazi-demo" / "dist"
@@ -18,48 +19,55 @@ def chart_for(index):
                           dt.time(index % 24, 32), "Asia/Shanghai", "Female" if index % 2 else "Male")
 
 
-def column(p):
-    return [p["ganzhi"], p["ten_god"], p["stem_element"], p["branch_element"],
-            "".join(h["stem"] for h in p["hidden"])]
+# Only the public rules and the view adapter may enter the browser package.
+MODULES = """bazi_climate bazi_command bazi_core bazi_decision bazi_engine bazi_exceptional
+bazi_flow bazi_forces bazi_interactions bazi_pattern bazi_peer bazi_period bazi_remedy
+bazi_roles bazi_strength bazi_structure bazi_transform bazi_yongshen solar_clock web_chart""".split()
 
 
-def events(t):
-    return [[e["kind"], e["chars"], e["state"], e["element"], e["reasons"], e["positions"]]
-            for e in t["events"]]
+def package_runtime(dest):
+    runtime = dest / "runtime"
+    runtime.mkdir(exist_ok=True)
+    pyodide = ROOT / "demo" / "node_modules" / "pyodide"
+    if not pyodide.is_dir():
+        raise SystemExit("Run npm ci --prefix demo --ignore-scripts before building the demo.")
+    for filename in ("pyodide.js", "pyodide.asm.js", "pyodide.asm.wasm",
+                     "pyodide-lock.json", "python_stdlib.zip"):
+        copyfile(pyodide / filename, runtime / filename)
 
+    notices = ["Pyodide 0.29.3 (MPL-2.0) – source and license at "
+               "https://github.com/pyodide/pyodide/tree/0.29.3",
+               "CPython 3.13.2 – https://github.com/python/cpython/blob/v3.13.2/LICENSE"]
+    zones = []
+    with ZipFile(runtime / "engine.zip", "w") as archive:
+        def add(name, data):
+            archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
 
-def pack(c, a, di, yi):
-    rows = []
-    r = analyze_period(c, a, di, yi)
-    annual = c["luck"]["da_yun"][di]["liu_nian"][yi] if yi is not None else None
-    for x in r["changes"]:
-        p = x["after"]
-        rows.append([p["elements"], x["before"], p["grade"], p["positions"]])
-    return dict(adverse=(r["remedy"] or {}).get("adverse", []), status=r["status"], primary=r["primary"], start=r["start"], end=r["end"],
-                year=annual and annual["year"], changes=rows, events=events(r["transform"]),
-                pressures=[[p["path"], p["grade"], p["element"], p["actor"]]
-                           for p in (r["remedy"] or {}).get("pressures", [])],
-                pillar=column(derive_column(list(r["columns"].values())[-1], c["day_master"]["stem"])))
-
-
-def build_sample(i, di, yi):
-    c = chart_for(i)
-    a = analyze_core(c)
-    y = a["yongshen"]
-    cycles = []
-    for n, d in enumerate(c["luck"]["da_yun"]):
-        cycles.append(dict(**pack(c, a, n, None), years=[
-            pack(c, a, n, j) for j in range(len(d["liu_nian"]))]))
-    return dict(default=[di, yi], pillars=[column(p) for p in c["pillars"].values()],
-                strength=a["strength"]["status"], pattern=y.get("pattern_god"),
-                primary=y["decision"]["primary"], tier=y["decision"]["tier"],
-                cycles=cycles, events=events(a["transform"]))
+        for module in MODULES:
+            add(module + ".py", (ROOT / (module + ".py")).read_bytes())
+        for name in ("lunar_python", "tzdata"):
+            package = distribution(name)
+            for entry in sorted(package.files, key=str):
+                path = str(entry)
+                if ".dist-info/licenses/" in path:
+                    notices.append(f"{name} {package.version}\n{entry.read_text()}")
+                elif path.startswith(name + "/") and path.endswith(".py"):
+                    add(path, entry.read_binary())
+                elif path.startswith("tzdata/zoneinfo/") and "__pycache__" not in path:
+                    data = entry.read_binary()
+                    if data.startswith(b"TZif"):
+                        zones.append(path.removeprefix("tzdata/zoneinfo/"))
+                        add(path, data)
+    (dest / "licenses.txt").write_text("\n\n".join(notices), encoding="utf-8")
+    return zones
 
 
 if __name__ == "__main__":
     DEST.mkdir(exist_ok=True, parents=True)
-    for name in ("index.html", "style.css", "app.js"):
+    zones = package_runtime(DEST)
+    for name in ("index.html", "style.css", "app.js", "input.js", "worker.js"):
         copyfile(ROOT / "demo" / name, DEST / name)
-    data = dict(version=ENGINE_VERSION, cases=[build_sample(*args) for args in SAMPLES])
+    data = dict(version=ENGINE_VERSION, zones=zones,
+                cases=[view(chart_for(i), di, yi) for i, di, yi in SAMPLES])
     (DEST / "cases.js").write_text("const DATA=" + json.dumps(data, ensure_ascii=False,
                                     separators=(",", ":")) + ";\n", encoding="utf-8")

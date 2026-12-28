@@ -31,3 +31,6 @@ tmp/
 bazi_report_*.html
 bazi_report_*.txt
 .coverage
+
+# Browser demo build dependencies
+/demo/node_modules/

@@ -16,10 +16,11 @@ const place=p=>p?where[p.split(".")[0]]+(p.endsWith(".stem")?"干":"支"):"缺�
 const trad=s=>s.replaceAll("杀","殺").replaceAll("财","財").replaceAll("伤","傷").replaceAll("阳","陽").replaceAll("禄","祿");
 const row=(title,sub,right)=>'<div class="row"><div><b>'+title+'</b><small>'+sub+'</small></div><em>'+right+'</em></div>';
 const button=(p,i,active,label)=>'<button data-i="'+i+'" aria-pressed="'+active+'"><small>'+label+'</small><b>'+p.pillar[0]+'</b></button>';
-let ci=0,di=0,yi=null,tab="relief";
-function changeCase(i){ci=i;[di,yi]=DATA.cases[i].default;render()}
+let active,di=0,yi=null,tab="relief";
+function showChart(chart){active=chart;[di,yi]=chart.default;render()}
+function changeCase(i){showChart(DATA.cases[i])}
 function render(){
- const c=DATA.cases[ci], d=c.cycles[di], r=yi===null?d:d.years[yi];
+ const c=active, d=c.cycles[di], r=yi===null?d:d.years[yi];
  el("strength").textContent=c.pillars[2][0][0]+elem(c.pillars[2][2])+"日主 · "+strength[c.strength];
  el("pillars").innerHTML=[...c.pillars,d.pillar,yi===null?null:r.pillar].map((p,i)=>{
    const title=["年柱","月柱","日柱","時柱","大運","流年"][i];
@@ -35,7 +36,9 @@ function render(){
  el("scope").textContent=d.pillar[0]+"大運"+(yi===null?"":" · "+r.pillar[0]+"流年");
  document.querySelectorAll("[data-tab]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.tab===tab));
  let html="";
- if(tab==="relief"){
+ if(r.status==="withheld"){
+   html="<p>原局條件仍待覆核，暫緩判斷本期的制化與用神。</p>"
+ }else if(tab==="relief"){
    html=row("原局格局",c.pattern?"取格仍須合看旺衰與調候。":"未選定單一普通格，保留分歧。",trad(c.pattern||"待核"));
    for(const [path,g,e,pos] of r.pressures)html+=row(acts[path],pos?"查核位置 · "+place(pos):"缺少必要位置，不能只因缺行就取用。",elem(e)+" · "+grade[g]);
    if(!r.pressures.length)html+=row("本期失衡","未達本法的集中門檻，仍須合看調候與格局。","不單取");

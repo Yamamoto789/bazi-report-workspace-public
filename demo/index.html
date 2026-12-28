@@ -3,17 +3,37 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>八字研判室 · 原局與歲運</title>
-<meta name="description" content="切換五組合成命盤、大運和流年，逐項查看合化、流通、病藥與用神的變化。">
+<meta name="description" content="輸入出生年月日時排盤，切換大運與流年，逐項查看合化、流通、病藥與用神的變化。">
 <link rel="stylesheet" href="style.css">
-<script defer src="cases.js"></script><script defer src="app.js"></script>
+<script defer src="cases.js"></script><script defer src="app.js"></script><script defer src="input.js"></script>
 </head>
 <body>
 <header><div class="bar"><div class="brand"><b aria-hidden="true">八<br>字</b>研判室</div>
 <div class="meta">原局與歲運 <span id="version"></span></div>
 <a href="https://github.com/Yamamoto789/bazi-report-workspace-public" target="_blank" rel="noopener">GitHub</a></div></header>
 <main>
-<div class="intro"><div><h1>歲運如何影響用神？</h1><p>選一組合成命盤，切換大運與流年，查看哪一條制化路徑發生改變。</p></div>
-<label>切換命例<select id="sample"></select></label></div>
+<div class="intro"><div><h1>八字排盤與歲運</h1><p>輸入出生地的當地時間，或選一組範例，查看大運與流年如何影響用神。</p></div>
+<label>合成範例<select id="sample"></select></label></div>
+<section class="entry" aria-labelledby="entry-title">
+<div class="top"><h2 id="entry-title">自行排盤</h2><small>出生資料只在此頁運算，不上傳、不另存。</small></div>
+<form id="birth" autocomplete="off">
+<div class="fields">
+<label>公曆出生日期<input type="date" id="birthdate" min="1900-01-01" required></label>
+<label>出生時間<input type="time" id="birthtime" required></label>
+<label>出生地時區<select id="zone" required></select></label>
+<label>性別（定順逆）<select id="gender" required><option value="">請選擇</option><option value="Male">男</option><option value="Female">女</option></select></label>
+</div>
+<label id="repeat" hidden>這個時間在當地出現兩次，請確認出生時刻<select id="fold"><option value="">請選擇</option><option value="0">第一次（回撥前）</option><option value="1">第二次（回撥後）</option></select></label>
+<details id="advanced"><summary>進階設定 · 換日與真太陽時</summary>
+<div class="fields">
+<label>換日方式<select id="sect"><option value="2">午夜 00:00 換日</option><option value="1">子初 23:00 換日</option></select></label>
+<label>出生地經度（選填）<input id="longitude" type="number" min="-180" max="180" step="any" placeholder="例 121.56"></label>
+<small>留空按當地鐘面時間排盤。填經度後，日柱與時柱會改按近似真太陽時。東經填正數，西經填負數，無需自行扣除夏令時間。</small>
+</div></details>
+<div class="actions"><button id="compute" type="submit" disabled>開始排盤</button><button id="clear" type="button">清除並回到範例</button><small id="progress" role="status"></small></div>
+</form>
+</section>
+<p id="source" tabindex="-1">目前顯示合成範例</p>
 <div class="grid">
 <section class="chart"><div class="top"><h2>四柱命盤</h2><span id="strength"></span></div>
 <div id="pillars"></div><div class="key" id="key"></div></section>
@@ -26,6 +46,6 @@
 <section class="evidence"><div class="top"><h2>判斷依據</h2><small id="scope"></small></div>
 <nav aria-label="判斷依據"><button data-tab="relief">病藥取用</button><button data-tab="flow">流通變化</button><button data-tab="transform">干支合化</button></nav>
 <div id="detail"></div></section>
-<footer>本頁採用引擎預先計算的合成資料，無需填寫出生資訊。僅供文化研究與規則覆核，當期方向不代表補益建議。</footer>
+<footer>範例為合成資料。僅供文化研究與規則覆核，當期方向不代表補益建議。 <a href="licenses.txt" target="_blank" rel="noopener">開源授權</a></footer>
 </main>
 </body></html>

@@ -1,0 +1,53 @@
+// Synthetic inputs only. Compare every returned period with native Python.
+import assert from "node:assert/strict";
+import {execFileSync} from "node:child_process";
+import {readFileSync} from "node:fs";
+import {fileURLToPath} from "node:url";
+import vm from "node:vm";
+import {loadPyodide} from "pyodide";
+
+const dir = new URL("../tmp/bazi-demo/dist/",import.meta.url);
+const load = path => readFileSync(new URL(path,dir));
+const base = {date:"1980-08-06",time:"02:32",zone:"Asia/Shanghai",gender:"Male",sect:2};
+const ny = {zone:"America/New_York",date:"2021-11-07",time:"01:30"};
+const inputs = [
+  {}, {date:"1989-02-02",time:"23:34",sect:1}, {date:"1989-02-02",time:"23:34"},
+  {date:"2000-02-29",zone:"Australia/Sydney",time:"00:20",longitude:151.2,gender:"Female"},
+  {date:"1900-01-01",zone:"Asia/Taipei"}, {date:"1992-10-05",zone:"Asia/Hong_Kong"},
+  {date:"2019-02-04",time:"11:15",zone:"Europe/London",gender:"Female"},
+  {...ny,fold:0}, {...ny,fold:1}, ny, {...ny,date:"2021-03-14",time:"02:30"},
+  {date:"2001-02-29"}, {date:"2099-01-01"}, {zone:"Mars/Olympus"}, {longitude:181}
+].map(values => ({...base,...values}));
+const expected = JSON.parse(execFileSync(process.env.PYTHON || "python", ["-c",[
+  "import sys, json, zoneinfo",
+  "zoneinfo.reset_tzpath([])",
+  "from web_chart import cast",
+  "print(json.dumps([json.loads(cast(json.dumps(x))) for x in json.load(sys.stdin)], ensure_ascii=False))"
+].join("\n")], {cwd:fileURLToPath(new URL("../",import.meta.url)),input:JSON.stringify(inputs),maxBuffer:1e7}));
+const runtime = new URL("runtime/",dir);
+const py = await loadPyodide({indexURL:fileURLToPath(runtime)});
+let result;
+const scope = vm.createContext({
+  self:{location:new URL("worker.js",dir),postMessage:message=>{result=message}},
+  URL, importScripts:url=>assert.equal(url,new URL("pyodide.js",runtime).href),
+  loadPyodide:({indexURL})=>{assert.equal(indexURL,runtime.href);return py;},
+  fetch:async url=>{
+    assert.equal(url,new URL("engine.zip",runtime).href);
+    return new Response(load("runtime/engine.zip"));
+  }
+});
+vm.runInContext(load("worker.js").toString(),scope);
+for(const [index,data] of inputs.entries()){
+  await scope.self.onmessage({data});
+  const actual=JSON.parse(JSON.stringify(result));
+  if(index<9) {
+    assert.equal(actual.cycles?.length,8,"missing cycles for case "+index);
+    assert.equal(actual.pillars.length,4);
+  } else assert.equal(actual.error,["ambiguous","gap","invalid","future","invalid","invalid"][index-9]);
+  assert.deepEqual(actual,expected[index],"WebAssembly mismatch at case "+index);
+}
+assert.notEqual(expected[1].pillars[2][0],expected[2].pillars[2][0]);
+assert.notEqual(expected[7].dst,expected[8].dst);
+assert.ok(expected[3].solar.solar_time.startsWith("2000-02-28"));
+assert.equal(expected[4].default[0],7);
+console.log(inputs.length,"WebAssembly / native Python comparisons passed");
