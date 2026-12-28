@@ -83,7 +83,19 @@ def cast(raw):
         if question and "sample" in data:
             day, clock, zone, gender = sample_input(data["sample"])
             data.update(date=day.isoformat(), time=clock.isoformat(), zone=zone, gender=gender, sect=2)
-        day = dt.date.fromisoformat(data["date"])
+        if "lunar" in data:
+            from lunar_input import to_solar
+            lunar = data["lunar"]
+            if not isinstance(lunar, list) or len(lunar) != 4:
+                return '{"error":"lunar"}'
+            try:
+                day = to_solar(*lunar)
+            except ValueError:
+                return '{"error":"lunar"}'
+            if day.isoformat() != data["date"]:
+                return '{"error":"lunar"}'
+        else:
+            day = dt.date.fromisoformat(data["date"])
         clock = dt.time.fromisoformat(data["time"])
         zone = data["zone"]
         if day.year < 1900 or clock.tzinfo is not None:

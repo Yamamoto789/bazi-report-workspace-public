@@ -57,3 +57,22 @@ footer a{color:var(--green)}
 #arbitration h3{font-size:1.08rem;margin:0 0 .5rem;color:var(--green)}
 #arbitration p,#arbitration summary{margin:.6rem 0}
 #arbitration ul{padding-left:1.25rem;margin:.3rem 0 .8rem}
+.date-fields{grid-template-columns:1fr 2.8fr 1.2fr 1.2fr}
+.city-fields{grid-template-columns:1fr 1.6fr 1.25fr;margin-bottom:.45rem}
+#lunarFields:not([hidden]){display:grid;grid-template-columns:1fr 1.1fr 1fr;gap:.45rem;min-width:0}
+#lunarFields select{padding-left:.55rem;padding-right:1.4rem;background-position:right .48rem center}
+#converted:not(:empty){display:block;color:var(--green);font-size:.95rem;margin-top:-.5rem}
+.city-note{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem;margin-bottom:.9rem}
+#useCity{color:var(--green);font-size:.86rem;padding:.25rem .55rem}
+#matches:disabled{background-color:#f4f6f4;cursor:default}
+@media(max-width:960px){
+ .date-fields,.city-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .city-fields label:nth-child(2){grid-column:1/-1;grid-row:2}
+ #lunarFields{grid-column:1/-1;grid-row:2}
+ .date-fields:has(#calendar option:checked[value=lunar]) label:last-child{grid-area:1/2}
+}
+@media(max-width:560px){
+ .date-fields>label:nth-child(4),.date-fields>label:last-child{grid-column:auto}
+ .city-fields{grid-template-columns:minmax(0,1fr)}
+ #lunarFields label{grid-column:auto}
+}

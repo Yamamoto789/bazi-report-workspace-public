@@ -101,3 +101,25 @@ for (const [n,input] of chats.entries()){
   history.push(turn);
 }
 console.log("Browser worker agent and Python agree for",chats.length,"turns");
+
+const leapDate = { ...base, date:"2023-03-22", zone:"Australia/Sydney", time:"00:10" };
+const lunarDate = {...leapDate, lunar:[2023,2,1,true]};
+for (const [input,error] of [
+  [lunarDate,null], [{...lunarDate, lunar:[2023,2,1,false]},"lunar"],
+  [{...lunarDate, lunar:[2023,2,30,true]},"lunar"],
+  [{...lunarDate, lunar:[2024,2,1,true]},"lunar"],
+  [{...ny, gender:"Male", sect:2, lunar:[2021,10,3,false]},"ambiguous"],
+  [{...lunarDate, question:"四法比較"},null]
+]) {
+  await scope.self.onmessage({data:input});
+  if (error) assert.equal(result.error,error);
+  else {
+    const {lunar, ...gregorian}=input;
+    const reference = JSON.parse(execFileSync(process.env.PYTHON || "python", ["-c",
+      "import sys,zoneinfo;zoneinfo.reset_tzpath([]);from web_chart import cast; print(cast(sys.stdin.read()))"],
+      {cwd:fileURLToPath(new URL("../",import.meta.url)),input:JSON.stringify(gregorian),maxBuffer:1e7}));
+    assert.ok(reference.pillars || reference.answer);
+    assert.deepEqual(JSON.parse(JSON.stringify(result)),reference);
+  }
+}
+console.log("Lunar conversion, invalid inputs, repeated clock and lunar follow-up passed");

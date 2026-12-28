@@ -59,7 +59,7 @@ class Worker {
   terminate() { this.stopped=true; }
   reply(data) { this.onmessage({data}); }
 }
-const fields={birthdate:"",birthtime:"",gender:"",fold:"",zone:"Asia/Taipei",sect:"2",longitude:""};
+const fields={calendar:"solar",city:"",birthdate:"",birthtime:"",gender:"",fold:"",zone:"Asia/Taipei",sect:"2",longitude:""};
 const setFields=values=>Object.entries(values).forEach(([key,value])=>{elements[key].value=value;});
 elements.birth.reset=()=>setFields(fields);
 elements.birth.addEventListener=()=>{};
@@ -67,10 +67,23 @@ elements.answers.replaceChildren=()=>{};
 elements.source.focus=elements.fold.focus=()=>{};
 elements.sample.add=elements.zone.add=()=>{};
 Object.assign(context,{
-  Worker,Option:class {},
+  Worker,Option:class {constructor(text,value){Object.assign(this,{text,value});}},Event:class {},
   window:{addEventListener(key,fn){assert.equal(key,"pagehide");pagehide=fn;}}
 });
-vm.runInContext(load("input.js"),context);
+for(const key of ["matches","ly","lm","ld"]){
+  Object.assign(elements[key],{
+    replaceChildren(...options){this.options=options; this.value="";},
+    add(option){this.options.push(option);}
+  });
+}
+elements.longitude.dispatchEvent=()=>elements.birth.oninput({target:{id:"longitude"}});
+let requests=0;
+context.fetch=async url=>{
+  assert.equal(url,"cities.json");
+  requests++;
+  return {ok:true,json:async ()=>JSON.parse(load("cities.json"))};
+};
+vm.runInContext(load("intake.js")+"\n"+load("input.js"),context);
 const data={birthdate:"2021-11-07",birthtime:"01:30",gender:"Female",zone:"America/New_York"};
 const submit=()=>elements.birth.onsubmit({preventDefault(){}});
 setFields(data);
@@ -154,3 +167,65 @@ assert.ok(!("date" in worker.data));
 assert.equal(worker.data.history.length,0);
 pagehide();
 console.log("Chart question, follow-up, stale reply, sample and personal data isolation passed");
+
+function edit(id,value){
+  elements[id].value=value;
+  elements.birth.oninput({target:{id}});
+}
+assert.equal(requests,0);
+edit("city","Lon");
+edit("city","London");
+await new Promise(resolve=>setImmediate(resolve));
+assert.equal(requests,1);
+assert.equal(elements.matches.required,true);
+assert.match(elements.matches.options[1].text,/Europe\/London/);
+assert.match(elements.matches.options[2].text,/America\/Toronto/);
+edit("matches","1");
+assert.equal(elements.zone.value,"America/Toronto");
+assert.equal(elements.longitude.value,"");
+elements.useCity.onclick();
+assert.ok(elements.longitude.value < 0);
+edit("city","烏魯木齊");
+assert.equal(elements.zone.value,"");
+assert.equal(elements.longitude.value,"");
+assert.match(elements.matches.options[1].text,/北京時間/);
+assert.match(elements.matches.options[2].text,/新疆時間/);
+edit("city","悉尼");
+edit("matches","0");
+assert.equal(elements.zone.value,"Australia/Sydney");
+edit("zone","UTC");
+assert.match(elements.placeNote.textContent,/已手動/);
+edit("birthdate","1900-01-15");
+edit("calendar","lunar");
+assert.equal(elements.calendar.value,"solar");
+assert.equal(elements.birthdate.value,"1900-01-15");
+edit("birthdate","2023-03-22");
+edit("calendar","lunar");
+assert.equal(elements.ly.value,"2023");
+assert.equal(elements.lm.value,"-2");
+assert.equal(elements.ld.value,"1");
+assert.equal(elements.ld.options.length,30);
+assert.match(elements.converted.textContent,/2023-03-22/);
+edit("lm","2");
+assert.equal(elements.birthdate.value,"2023-02-20");
+edit("ld","30");
+edit("lm","-2");
+assert.equal(elements.ld.value,"");
+assert.equal(elements.birthdate.value,"");
+edit("ld","1");
+submit();
+assert.deepEqual([...worker.data.lunar],[2023,2,1,true]);
+assert.equal(worker.data.zone,"UTC");
+assert.equal(worker.data.date,"2023-03-22");
+assert.ok(!("city" in worker.data));
+edit("ly","2024");
+assert.ok(worker.stopped);
+assert.equal(elements.lm.value,"");
+assert.equal(elements.birthdate.value,"");
+assert.equal(elements.lm.options.length,13);
+elements.clear.onclick();
+assert.equal(elements.matches.disabled,true);
+assert.equal(elements.city.value,"");
+assert.ok(elements.lunarFields.hidden && elements.useCity.hidden);
+assert.equal(elements.converted.textContent,"");
+console.log("City search, clock selection, lunar form and reset passed");

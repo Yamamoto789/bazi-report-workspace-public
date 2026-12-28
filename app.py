@@ -8,6 +8,7 @@ import html
 from urllib.parse import urlsplit
 
 import ai_edit
+import birthplace
 
 import streamlit as st
 
@@ -26,6 +27,7 @@ from cycle_periods import months_in_cycle, days_in_cycle
 from report_builder import (APP_TITLE, AUDIENCES, ELEMENTS, ELEMENT_ORDER, build_drafts,
                             effective_classical_mode, verify_report, FOCUS_QUESTIONS, focus_reading)
 import report_workflow as workflow
+import lunar_input
 
 try:
     import zoneinfo
@@ -411,6 +413,8 @@ def tg_label(ten_god_zh: str) -> str:
 
 def compute_chart(client: dict) -> tuple[dict | None, str | None]:
     """Run the deterministic engine for the current sidebar inputs."""
+    if client["birth_date"] is None:
+        return None, _birth_date()[1]
     try:
         key = (client["birth_date"], client["birth_time"], client["time_unknown"],
                client["tz"], client["gender"], client["fold"], client["sect"], client["longitude"])
@@ -454,13 +458,40 @@ def tr(zh: str, en: str) -> str:
     return zh if _ui_code() == "zh" else en
 
 
+def _lunar_date() -> tuple[dt.date | None, str | None]:
+    """Convert the lunar fields. Return (date, None) or (None, localized error)."""
+    s = st.session_state
+    try:
+        day = lunar_input.to_solar(s.client_lunar_year, s.client_lunar_month,
+                                   s.client_lunar_day, s.client_lunar_leap)
+    except lunar_input.LunarDateError as exc:
+        return None, tr(exc.zh, exc.en)
+    if day > dt.date.today():
+        return None, tr(f"换算公历 {day} 晚于今天", f"The Gregorian date {day} is in the future")
+    return day, None
+
+
+def _birth_date() -> tuple[dt.date | None, str | None]:
+    """Gregorian birth date in force. An invalid lunar entry never falls back to an older date."""
+    s = st.session_state
+    if s.get("client_calendar") == "lunar":
+        return _lunar_date()
+    return s.get("client_birth_date", dt.date(1990, 6, 15)), None
+
+
+def _fill_lunar(day: dt.date) -> None:
+    s = st.session_state
+    (s.client_lunar_year, s.client_lunar_month,
+     s.client_lunar_day, s.client_lunar_leap) = lunar_input.from_solar(day)
+
+
 def _current_client() -> dict:
     s = st.session_state
     return {
         "case_id": s.case_id,
         "name": s.get("client_name", ""),
         "gender": s.get("client_gender", "Male"),
-        "birth_date": s.get("client_birth_date", dt.date(1990, 6, 15)),
+        "birth_date": _birth_date()[0],
         "birth_time": s.get("client_birth_time", dt.time(12, 0)),
         "time_unknown": s.get("client_time_unknown", False),
         "birthplace": s.get("client_birthplace", ""),
@@ -519,6 +550,80 @@ def cb_name_change():
     s.last_name = s.client_name
 
 
+def _clear_city_search():
+    s = st.session_state
+    for key in ("client_city_query", "client_city_choice", "client_selected_city"):
+        s.pop(key, None)
+
+
+def _select_city(options):
+    s = st.session_state
+    city = options.get(s.client_city_choice)
+    if city:
+        s.client_selected_city = city
+        s.client_birthplace = city.label
+        s.client_tz = city.zone
+        # Do not apply solar time silently, or reuse another place's longitude.
+        s.client_longitude = None
+        s.client_city_query = ""
+        s.client_city_choice = None
+
+
+def _manual_place():
+    s = st.session_state
+    if s.pop("client_selected_city", None):
+        s.client_longitude = None
+
+
+def _birthplace_fields(T):
+    s = st.session_state
+    query = st.text_input(tr("搜索出生城市", "Find birth city"), key="client_city_query",
+                          placeholder=tr("成都、雪梨、London…", "Chengdu, Sydney, London…"),
+                          max_chars=80)
+    if query.strip():
+        options = {city.label: city for city in birthplace.search(query) if city.zone in TZ_OPTIONS}
+        if options:
+            st.selectbox(tr("选择城市以填入出生地和时区", "Select to fill birthplace and time zone"),
+                         list(options), index=None, key="client_city_choice",
+                         format_func=lambda label: f"{label} · {options[label].zone}",
+                         on_change=_select_city, args=(options,))
+        else:
+            st.caption(tr("未找到城市，请手动填写下方两项。", "No match. Enter the place and zone below."))
+        st.caption(tr("仅选择后套用。", "Applied only after selection.") + " [GeoNames](https://www.geonames.org/)")
+    st.text_input(T["birthplace_label"], key="client_birthplace", on_change=_manual_place,
+                  placeholder=T["birthplace_placeholder"])
+    st.selectbox(T["tz_label"], TZ_OPTIONS, key="client_tz",
+                 index=TZ_OPTIONS.index(DEFAULT_TZ) if DEFAULT_TZ in TZ_OPTIONS else 0,
+                 help=T["tz_help"])
+    if city := s.get("client_selected_city"):
+        if s.client_tz != city.zone:
+            st.caption(tr("已手动修改时区，城市建议为 ", "Manual override. Suggested zone is ") + city.zone)
+        if not s.client_time_unknown:
+            def use_city_longitude():
+                s.client_longitude = city.longitude
+
+            st.button(tr("用城市经度启用近似真太阳时", "Use city longitude for solar time") +
+                      f" · {city.longitude}°", key="client_apply_longitude", on_click=use_city_longitude)
+
+
+def cb_calendar():
+    """Switch the entry calendar and keep the same birth day."""
+    s = st.session_state
+    if s.client_calendar == "lunar":
+        try:
+            _fill_lunar(s.client_birth_date)
+        except lunar_input.LunarDateError as exc:
+            s.client_calendar = "solar"
+            s.calendar_notice = tr(f"此日期无法用农历输入：{exc.zh}。", f"Lunar entry unavailable for this date. {exc.en}.")
+        return
+    day, error = _lunar_date()
+    if error:
+        s.calendar_notice = tr(f"农历日期无效，已恢复上一个有效日期 {s.client_birth_date}，请核对。",
+                               f"Invalid lunar date. Restored the last valid date, {s.client_birth_date}. Please check it.")
+    else:
+        s.client_birth_date = day
+
+
 def cb_new_client():
     s = st.session_state
     workflow.preserve_edits(s)
@@ -553,6 +658,11 @@ def cb_generate_draft(matrix=False):
     drafts = build_drafts(client, lang, generated_at, chart, profiles)
     for (a, m), text in drafts.items():
         meta = workflow.make_meta(client, chart, a, m, generated_at)
+        # Entry calendar only. It stays outside the client comparison, so switching keeps approval.
+        meta["calendar"] = s.get("client_calendar", "solar")
+        city = s.get("client_selected_city")
+        if city and city.label == client["birthplace"]:
+            meta["city_label"] = city.label
         batch[a, m] = workflow.snapshot(meta, lang, text)
     workflow.preserve_edits(s)
     s.versions.extend(batch.values())
@@ -586,10 +696,16 @@ def cb_restore_version(idx: int):
     workflow.preserve_edits(s)
     _reset_context()
     workflow.load_draft(s, version)
+    _clear_city_search()
     client = s.draft_meta["client"]
     for k, value in client.items():
         key = k if k in ("case_id", "fact_notes", "review_notes", "consultation_focus") else "client_" + k
         s[key] = value
+    if label := s.draft_meta.get("city_label"):
+        s.client_selected_city = next((p for p in birthplace.places() if p.label == label), None)
+    s.client_calendar = s.draft_meta.get("calendar", "solar")
+    if s.client_calendar == "lunar":
+        _fill_lunar(client["birth_date"])
     s.clock_key = (client["birth_date"], client["birth_time"], client["tz"], client["time_unknown"])
     s.last_name = client["name"]
     s.report_audience = version["audience"]
@@ -1251,20 +1367,38 @@ with st.sidebar:
     st.radio(T["sex_label"], ["Male", "Female"], key="client_gender",
              horizontal=True, help=T["sex_help"],
              format_func=lambda v: T["sex_male"] if v == "Male" else T["sex_female"])
-    st.date_input(T["birth_date_label"], key="client_birth_date",
-                  value=dt.date(1990, 6, 15),
-                  min_value=dt.date(1900, 1, 1), max_value=dt.date.today(),
-                  format="YYYY-MM-DD")
+    st.session_state.setdefault("client_birth_date", dt.date(1990, 6, 15))
+    calendar_labels = {"solar": tr("公历", "Gregorian"), "lunar": tr("农历", "Lunar")}
+    st.radio(tr("出生日期历法", "Birth date calendar"), list(calendar_labels), key="client_calendar",
+             horizontal=True, on_change=cb_calendar, format_func=calendar_labels.get)
+    if notice := st.session_state.pop("calendar_notice", None):
+        st.warning(notice)
+    if st.session_state.client_calendar == "lunar":
+        st.number_input(tr("农历年", "Lunar year"), min_value=lunar_input.MIN_YEAR,
+                        max_value=min(lunar_input.MAX_YEAR, dt.date.today().year),
+                        step=1, key="client_lunar_year")
+        lc1, lc2 = st.columns(2)
+        lc1.selectbox(tr("农历月", "Lunar month"), list(range(1, 13)), key="client_lunar_month")
+        lc2.selectbox(tr("农历日", "Lunar day"), list(range(1, 31)), key="client_lunar_day")
+        st.checkbox(tr("闰月", "Leap month"), key="client_lunar_leap")
+        lunar_day, lunar_error = _lunar_date()
+        if lunar_error:
+            st.error(lunar_error)
+        else:
+            st.caption(tr(f"换算公历：{lunar_day}。按日期直接换算，不作时区调整。",
+                          f"Gregorian date: {lunar_day}. Converted by date only, with no time zone shift."))
+        # Reassigning also keeps the hidden Gregorian value across reruns.
+        st.session_state.client_birth_date = lunar_day or st.session_state.client_birth_date
+    else:
+        st.date_input(T["birth_date_label"], key="client_birth_date",
+                      min_value=dt.date(1900, 1, 1), max_value=dt.date.today(),
+                      format="YYYY-MM-DD")
     st.checkbox(T["time_unknown_label"], key="client_time_unknown",
                 help=T["time_unknown_help"])
     st.time_input(T["birth_time_label"], key="client_birth_time",
                   value=dt.time(12, 0), step=60,
                   disabled=st.session_state.get("client_time_unknown", False))
-    st.text_input(T["birthplace_label"], key="client_birthplace",
-                  placeholder=T["birthplace_placeholder"])
-    st.selectbox(T["tz_label"], TZ_OPTIONS, key="client_tz",
-                 index=TZ_OPTIONS.index(DEFAULT_TZ) if DEFAULT_TZ in TZ_OPTIONS else 0,
-                 help=T["tz_help"])
+    _birthplace_fields(T)
     s = st.session_state
     # A previous fold belongs to one specific date, clock time and zone.
     clock_key = (s.client_birth_date, s.client_birth_time, s.client_tz, s.client_time_unknown)

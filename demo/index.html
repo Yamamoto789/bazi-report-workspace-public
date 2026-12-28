@@ -5,7 +5,7 @@
 <title>八字研判室 · 原局與歲運</title>
 <meta name="description" content="輸入出生年月日時排盤，切換大運與流年，逐項查看合化、流通、病藥與用神的變化。">
 <link rel="stylesheet" href="style.css">
-<script defer src="cases.js"></script><script defer src="app.js"></script><script defer src="input.js"></script>
+<script defer src="cases.js"></script><script defer src="app.js"></script><script defer src="intake.js"></script><script defer src="input.js"></script>
 </head>
 <body>
 <header><div class="bar"><div class="brand"><b aria-hidden="true">八<br>字</b>研判室</div>
@@ -17,12 +17,24 @@
 <section class="entry" aria-labelledby="entry-title">
 <div class="top"><h2 id="entry-title">自行排盤</h2><small>出生資料只在此頁運算，不上傳、不另存。</small></div>
 <form id="birth" autocomplete="off">
-<div class="fields">
-<label>公曆出生日期<input type="date" id="birthdate" min="1900-01-01" required></label>
+<div class="fields date-fields">
+<label>曆法<select id="calendar"><option value="solar">公曆</option><option value="lunar">農曆</option></select></label>
+<label id="solarField">公曆出生日期<input type="date" id="birthdate" min="1900-01-01" required></label>
+<div id="lunarFields" hidden>
+<label>農曆年<select id="ly"></select></label>
+<label>月（含閏月）<select id="lm"></select></label>
+<label>日<select id="ld"></select></label>
+</div>
 <label>出生時間<input type="time" id="birthtime" required></label>
-<label>出生地時區<select id="zone" required></select></label>
 <label>性別（定順逆）<select id="gender" required><option value="">請選擇</option><option value="Male">男</option><option value="Female">女</option></select></label>
 </div>
+<output id="converted" aria-live="polite"></output>
+<div class="fields city-fields">
+<label>搜尋出生城市（選填）<input type="search" id="city" maxlength="80" placeholder="成都、臺北、Sydney…" spellcheck="false"></label>
+<label>選擇地點以帶入時區<select id="matches" disabled></select></label>
+<label>出生地時區（可修改）<select id="zone" required></select></label>
+</div>
+<div class="city-note"><small id="placeNote" role="status"></small><button type="button" id="useCity" hidden></button></div>
 <label id="repeat" hidden>這個時間在當地出現兩次，請確認出生時刻<select id="fold"><option value="">請選擇</option><option value="0">第一次（回撥前）</option><option value="1">第二次（回撥後）</option></select></label>
 <details id="advanced"><summary>進階設定 · 換日與真太陽時</summary>
 <div class="fields">
@@ -79,6 +91,6 @@
 <section class="evidence"><div class="top"><h2>判斷依據</h2><small id="scope"></small></div>
 <nav aria-label="判斷依據"><button data-tab="relief">病藥取用</button><button data-tab="flow">流通變化</button><button data-tab="transform">干支合化</button></nav>
 <div id="detail"></div></section>
-<footer>範例為合成資料。僅供文化研究與規則覆核，當期方向不代表補益建議。 <a href="licenses.txt" target="_blank" rel="noopener">開源授權</a></footer>
+<footer>範例為合成資料。僅供文化研究與規則覆核，當期方向不代表補益建議。 <a href="licenses.txt" target="_blank" rel="noopener">開源授權</a> · 城市資料 <a href="https://www.geonames.org/" target="_blank" rel="noopener">GeoNames</a></footer>
 </main>
 </body></html>

@@ -13,6 +13,7 @@
     const label = popular[id] ? popular[id] + " · " + id : id;
     zone.add(new Option(label, id, id === local, id === local));
   }
+  const intake = setupIntake();
   const placeholder = new Option("切換至合成範例", "");
   placeholder.hidden = true;
   sample.add(placeholder);
@@ -111,6 +112,7 @@
     } else askChart(target.textContent);
   };
   const errors = {
+    lunar:"農曆日期無效，請核對年份、閏月及該月天數。",
     gap:"當地時鐘曾向前撥，這個時間不存在。請核對時間與時區。",
     ambiguous:"請選擇回撥前或回撥後，再按開始排盤。",
     future:"出生時刻晚於現在，請核對日期與出生地時區。",
@@ -139,6 +141,7 @@
   function clear(index) {
     stop();
     form.reset();
+    intake.reset();
     el("advanced").open = false;
     el("repeat").hidden = true;
     el("fold").required = false;
@@ -162,6 +165,7 @@
     sample.value = "";
     showChart(result);
     const info = ["自行排盤", result.direction === "forward" ? "大運順行" : "大運逆行", result.start + " 起運"];
+    if (input.lunar) info.push("換算公曆 " + input.date);
     if (result.dst) info.push("已計入夏令時間");
     if (result.solar) {
       info.push("近似真太陽時 " + result.solar.solar_time);
@@ -174,7 +178,8 @@
   }
   form.oninput = ({target}) => {
     stop();
-    if (["birthdate","birthtime","zone"].includes(target.id)) {
+    intake.change(target.id);
+    if (["birthdate","birthtime","zone","city","matches","calendar","ly","lm","ld"].includes(target.id)) {
       el("fold").value = "";
       el("fold").required = false;
       el("repeat").hidden = true;
@@ -199,7 +204,7 @@
         else complete(data, input);
       };
       const input = {
-        date:el("birthdate").value, time:el("birthtime").value, zone:zone.value,
+        ...intake.birthDate(), time:el("birthtime").value, zone:zone.value,
         gender:el("gender").value, sect:Number(el("sect").value),
         longitude:el("longitude").value === "" ? null : el("longitude").valueAsNumber,
         fold:el("fold").value === "" ? null : Number(el("fold").value)

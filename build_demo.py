@@ -6,6 +6,9 @@ from importlib.metadata import distribution
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 from bazi_engine import ENGINE_VERSION, calculate_bazi
+from birthplace import CATALOG
+from lunar_input import MIN_YEAR, MAX_YEAR, to_solar
+from lunar_python import LunarYear
 from web_chart import view, sample_input
 
 ROOT = Path(__file__).resolve().parent
@@ -18,7 +21,7 @@ def chart_for(index):
 
 
 # Only the public rules and the view adapter may enter the browser package.
-MODULES = """bazi_agent bazi_arbitration bazi_climate bazi_command bazi_conclusion bazi_core bazi_decision bazi_engine bazi_exceptional
+MODULES = """lunar_input bazi_agent bazi_arbitration bazi_climate bazi_command bazi_conclusion bazi_core bazi_decision bazi_engine bazi_exceptional
 bazi_flow bazi_forces bazi_interactions bazi_pattern bazi_peer bazi_period bazi_remedy
 bazi_period_schools bazi_roles bazi_schools bazi_strength bazi_structure bazi_transform bazi_yongshen solar_clock web_chart""".split()
 
@@ -56,16 +59,26 @@ def package_runtime(dest):
                     if data.startswith(b"TZif"):
                         zones.append(path.removeprefix("tzdata/zoneinfo/"))
                         add(path, data)
+    notices.append((CATALOG.parent / "README.md").read_text(encoding="utf-8"))
     (dest / "licenses.txt").write_text("\n\n".join(notices), encoding="utf-8")
     return zones
+
+
+def lunar_months():
+    # Small local preview table. The worker independently validates the submitted date.
+    return {year: [[m.getMonth(), m.getDayCount(),
+                    to_solar(year, abs(m.getMonth()), 1, m.getMonth() < 0).isoformat()]
+                   for m in LunarYear.fromYear(year).getMonthsInYear()]
+            for year in range(MIN_YEAR, MAX_YEAR + 1)}
 
 
 def build(dest):
     dest.mkdir(exist_ok=True, parents=True)
     zones = package_runtime(dest)
-    for name in ("index.html", "style.css", "app.js", "input.js", "worker.js"):
+    for name in ("index.html", "style.css", "app.js", "intake.js", "input.js", "worker.js"):
         copyfile(ROOT / "demo" / name, dest / name)
-    data = dict(version=ENGINE_VERSION, zones=zones, samples=[i for i, _, _ in SAMPLES],
+    copyfile(CATALOG, dest / "cities.json")
+    data = dict(version=ENGINE_VERSION, zones=zones, lunar=lunar_months(), samples=[i for i, _, _ in SAMPLES],
                 cases=[view(chart_for(i), di, yi) for i, di, yi in SAMPLES])
     (dest / "cases.js").write_text("const DATA=" + json.dumps(data, ensure_ascii=False,
                                     separators=(",", ":")) + ";\n", encoding="utf-8")
