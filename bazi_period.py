@@ -194,14 +194,21 @@ def analyze_period(chart, core, decade_index, annual_index=None):
     return result
 
 
-def period_on(chart, core, day: date):
+def period_indices_on(chart, day: date):
     i = current_luck_index(chart, day)
     if i < 0:
-        return dict(status="withheld", reason="outside_range", primary=None)
+        return None
     for j, year in enumerate(chart["luck"]["da_yun"][i]["liu_nian"]):
         if year["start_date"] <= day.isoformat() < year["end_date"]:
-            return analyze_period(chart, core, i, j)
+            return i, j
     raise ValueError("No annual segment in cycle")
+
+
+def period_on(chart, core, day: date):
+    segment = period_indices_on(chart, day)
+    if segment is None:
+        return dict(status="withheld", reason="outside_range", primary=None)
+    return analyze_period(chart, core, *segment)
 
 
 def period_lines(result, lang):

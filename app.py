@@ -19,7 +19,7 @@ from pdf_export import draft_to_pdf
 from report_renderer import draft_to_html_document, draft_to_html_fragment
 from rule_engine import CLASSICAL_MODES, analyze, findings_table
 from bazi_core import core_sections
-from bazi_period import analyze_period, period_lines, period_on
+from bazi_period import analyze_period, period_lines, period_indices_on
 from bazi_transform import transform_lines
 from bazi_decision import summary as decision_summary
 from cycle_periods import months_in_cycle, days_in_cycle
@@ -1778,13 +1778,14 @@ with tab_chart:
             render_dayun_section(chart_data)
             render_liu_section(chart_data)
             if luck_chain:
-                period = analyze_period(chart_data, dm["core"], s.sel_dayun_idx,
-                                        s.sel_liunian_idx if len(luck_chain) > 1 else None)
+                segment = (s.sel_dayun_idx, s.sel_liunian_idx if len(luck_chain) > 1 else None)
                 period_title = tr("所选岁运取用", "Selected period assessment")
             else:
                 today = dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()
-                period = period_on(chart_data, dm["core"], today)
+                segment = period_indices_on(chart_data, today)
                 period_title = tr("当前岁运取用", "Current period assessment")
+            period = (analyze_period(chart_data, dm["core"], *segment) if segment is not None else
+                      dict(status="withheld", reason="outside_range", primary=None))
             lines = period_lines(period, s.ui_lang)
             st.markdown(f"**{period_title}**　{lines[0]}")
             if period["status"] != "withheld":
@@ -1794,6 +1795,22 @@ with tab_chart:
                                   "Decade and year only. Internal reports use the generation date."))
                     for line in [lines[1], *lines[3:], *transform_lines(period["transform"], s.ui_lang)]:
                         st.write(line)
+            if segment is not None:
+                from bazi_period_schools import analyze_period_schools
+                dynamic = analyze_period_schools(chart_data, dm["core"], *segment, period=period)
+                with st.expander(tr("歲運四法 · 逐法覆核", "Period methods · Chinese analysis")):
+                    st.caption(f'{dynamic["start"]} 至 {dynamic["end"]}（不含末日） · 與原局和本期取用分開判讀')
+                    st.text(dynamic["summary"])
+                    for line in dynamic["changes"]:
+                        st.text(line)
+                    for method in dynamic["methods"]:
+                        st.markdown("**" + method["name"] + "**")
+                        st.text(method["summary"])
+                        for field, title in (("evidence","依據"),("counter","反證"),("conditions","條件")):
+                            if method[field]:
+                                st.text(title + "　" + "　".join(method[field]))
+                    for line in dynamic["counter"] + dynamic["conditions"]:
+                        st.caption(line)
         with st.expander(T["findings_expander"]):
             st.caption(T["findings_caption"])
             strength_label = {"high": T["strength_high"],

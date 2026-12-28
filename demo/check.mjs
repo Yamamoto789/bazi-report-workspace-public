@@ -28,6 +28,9 @@ for(const [i,c] of cases.entries()){
     for(const [j,r] of [d,...d.years].entries()){
       if(j)pick('years',j-1);
       assert.ok(elements.range.textContent.includes(r.start));
+      assert.equal(elements.periodSummary.textContent,r.dynamic.summary);
+      assert.equal(elements.periodRange.textContent,elements.range.textContent);
+      for(const [name] of r.dynamic.methods)assert.ok(elements.periodMethods.innerHTML.includes(name));
       assert.ok(elements.pillars.innerHTML.includes(r.pillar[0][0]));
       for(const t of tabs){
         t.onclick();

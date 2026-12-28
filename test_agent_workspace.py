@@ -90,3 +90,34 @@ def test_arbitration_answer_can_defer_without_hiding_candidates():
     assert turn["schools"]["status"] == "divergent"
     assert turn["arbitration"]["school_conflicts"]==turn["schools"]["conflicts"]
     assert turn["arbitration"]["conditions"]
+
+
+def test_period_methods_follow_selected_segment_and_stop_at_chart_change():
+    chart = chart_for(1)
+    whole = ask(chart,"2014 年哪一法優先？")
+    assert whole["sections"][0]["title"]=="歲運四法"
+    old,new = whole["period_schools"]
+    assert old["end"]==new["start"] and old["columns"]["decade"]!=new["columns"]["decade"]
+    assert all(r["summary"] in whole["answer"] for r in (old,new))
+    one = ask(chart, "2015-01-02 流年", [whole])
+    assert one["period_schools"]==[old]
+    assert ask(chart,"四法呢？",[one])["period_schools"]==[old]
+    assert not ask(chart,"回到原局四法",[one])["period_schools"]
+    other = ask(chart_for(2),"2002 年呢？",[one])
+    again = ask(chart,"哪一法優先？",[one,other])
+    assert not again["period_schools"] and again["year"] is None
+    assert again["sections"][0]["title"]=="分歧裁決"
+    assert again["arbitration"]==whole["arbitration"]
+
+
+def test_period_question_matches_precomputed_web_view():
+    from web_chart import pack
+    from bazi_core import analyze_core
+    chart=chart_for(1)
+    for i,j in [(2,None),(2,10),(3,0)]:
+        _,prompt=_period_prompt(chart,dict(sel_dayun_idx=i,sel_liunian_idx=j))
+        result,=ask(chart,prompt)["period_schools"]
+        view=pack(chart,analyze_core(chart),i,j)
+        assert view["dynamic"]["summary"]==result["summary"]
+        assert view["dynamic"]["changes"]==result["changes"]
+        assert len(view["dynamic"]["methods"])==4

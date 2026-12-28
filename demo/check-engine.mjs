@@ -59,7 +59,8 @@ const chats = [
   {...base,question:"未來9999999999999999999年呢？"},
   {sample:32,question:"原局四法比較"},
   {sample:13,question:"多流派有分歧嗎？"},
-  {sample:2,question:"哪一法優先？"}
+  {sample:2,question:"哪一法優先？"},
+  {sample:1,question:"2014 年四法哪一法優先？"}
 ];
 let history=[];
 for (const [n,input] of chats.entries()){
@@ -74,6 +75,11 @@ for (const [n,input] of chats.entries()){
   assert.ok(turn.answer && turn.tools.length && !turn.citations.length);
   if(n===2) assert.ok(turn.tools.includes("audit") && turn.year===2002);
   if(n===4) assert.equal(turn.years.length,10);
+  if(n===8) {
+    assert.equal(turn.period_schools.length,2);
+    assert.equal(turn.period_schools[0].end,turn.period_schools[1].start);
+    assert.equal(turn.sections[0].title,"歲運四法");
+  }
   if(n===7) {
     assert.equal(turn.sections[0].title,"分歧裁決");
     assert.equal(turn.arbitration.engine.relation,"different");

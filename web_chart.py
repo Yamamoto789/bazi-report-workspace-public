@@ -7,6 +7,7 @@ from bazi_engine import calculate_bazi, current_luck_index, derive_column, local
 from bazi_core import analyze_core
 from bazi_arbitration import arbitrate
 from bazi_period import analyze_period
+from bazi_period_schools import analyze_period_schools
 from bazi_schools import analyze_schools
 
 
@@ -23,11 +24,14 @@ def events(t):
 def pack(c, a, di, yi):
     rows = []
     r = analyze_period(c, a, di, yi)
+    methods = analyze_period_schools(c, a, di, yi, period=r)
+    dynamic = {k:methods[k] for k in ("summary","changes","conditions","counter")}
+    dynamic["methods"] = [[m["name"],m["summary"]] for m in methods["methods"]]
     annual = c["luck"]["da_yun"][di]["liu_nian"][yi] if yi is not None else None
     for x in r["changes"]:
         p = x["after"]
         rows.append([p["elements"], x["before"], p["grade"], p["positions"]])
-    return dict(adverse=(r["remedy"] or {}).get("adverse", []), status=r["status"], primary=r["primary"], start=r["start"], end=r["end"],
+    return dict(dynamic=dynamic, adverse=(r["remedy"] or {}).get("adverse", []), status=r["status"], primary=r["primary"], start=r["start"], end=r["end"],
                 year=annual and annual["year"], changes=rows, events=events(r["transform"]),
                 pressures=[[p["path"], p["grade"], p["element"], p["actor"]]
                            for p in (r["remedy"] or {}).get("pressures", [])],

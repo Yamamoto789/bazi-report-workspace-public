@@ -56,6 +56,13 @@ function render(){
  el("reading").innerHTML='<div class="reading"><div>原局<strong>'+elem(c.primary)+'</strong><small>'+tier[c.tier]+'</small></div><div>本期<strong>'+elem(r.primary)+'</strong><small>'+(yi===null?"整步大運":r.year+" 流年")+'</small></div></div>';
  el("reason").textContent=r.adverse.includes(c.primary)?elem(c.primary)+"會繼續生助已偏重的印星，暫時撤回原方向，另查財星能否制印。":why[r.status];
  el("range").textContent=r.start+" 至 "+r.end+"（不含末日）";
+ const dynamic=r.dynamic;
+ el("periodRange").textContent=el("range").textContent;
+ el("periodSummary").textContent=dynamic.summary;
+ el("periodMethods").innerHTML=dynamic.methods.map(([name,summary])=>
+   row(escapeText(name),escapeText(summary),"")).join("")+
+   [["變化",dynamic.changes],["反證",dynamic.counter],["翻案條件",dynamic.conditions]]
+   .filter(([,items])=>items.length).map(([title,items])=>row(title,items.map(escapeText).join("　"),"")).join("");
  el("cycles").innerHTML=c.cycles.map((p,i)=>button(p,i,di===i,p.start.slice(0,4)+" 起")).join("");
  el("years").innerHTML=d.years.map((p,i)=>button(p,i,yi===i,p.year)).join("");
  el("scope").textContent=d.pillar[0]+"大運"+(yi===null?"":" · "+r.pillar[0]+"流年");

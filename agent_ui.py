@@ -164,7 +164,7 @@ def _show_turn(turn, tr):
     st.text(turn["headline"])
     _lines(turn["notes"])
     for item in turn["sections"]:
-        if item["title"] == "分歧裁決":
+        if item["title"] in ("分歧裁決","原局分歧裁決"):
             continue
         _lines(item["rows"])
         _lines(item["limits"])
@@ -174,7 +174,7 @@ def _show_turn(turn, tr):
         if turn.get("schools"):
             _schools_panel(turn["schools"], turn["arbitration"])
         for item in turn["sections"]:
-            if item["title"] in ("四法比較", "分歧裁決"):
+            if item["title"] in ("四法比較", "分歧裁決", "原局四法比較", "原局分歧裁決"):
                 continue
             with st.expander(item["title"] + " · " + item["conclusion"], expanded=item is turn["sections"][0]):
                 _lines(item["evidence"])
@@ -242,6 +242,9 @@ def agent_panel(chart, identity, provider, tr):
                     _show_passage(row)
     else:
         st.caption(tr("目前只用命盤規則，沒有查閱古籍。", "Rules only. No books consulted."))
+    from rule_ledger_ui import panel as rule_panel
+    if use or not index_path().is_file():
+        rule_panel(library, book)
     history = state.setdefault("qa_history", [])
     cols = st.columns(len(SUGGESTIONS))
     question = prompt if use_period else None

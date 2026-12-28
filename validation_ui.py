@@ -27,6 +27,8 @@ def review_panel(tr):
         _calibration_panel(tr, sheets)
     if st.toggle(tr("纠错纪录与重跑", "Corrections and engine reruns"), key="show_expert_ledger"):
         ledger_panel(tr, sheets)
+    if st.toggle(tr("雙引擎分歧覆核", "Paired engine review"), key="show_dual_review"):
+        _dual_panel()
 
 
 def _comparison(tr):
@@ -120,3 +122,51 @@ def _calibration_panel(tr, sheets):
     st.download_button(tr("下載校準與逐例驗證報告", "Download calibration results"),
                        json.dumps(report, ensure_ascii=False, indent=2), file_name="calibration.json",
                        mime="application/json", on_click="ignore")
+
+
+def _dual_panel():
+    from disagreement_audit import METHODS, audit, blind_form, calibrate
+    from bazi_agent import ZH
+    report = audit()
+    st.caption("獨立 55 例合成四柱。兩位覆核者各自填寫後再查看引擎答案。只計相同首選或同意暫緩，次選不抵分。")
+    st.download_button("下載 55 例離線盲表", blind_form(report), file_name="dual55.html",
+                       mime="text/html", on_click="ignore")
+    files = st.file_uploader("另行匯入兩份 55 例結果", type="json", accept_multiple_files=True,
+                             max_upload_size=1, key="dual_sheets")
+    if files:
+        try:
+            result = calibrate(report, read_files(files))
+        except (ValueError, RecursionError):
+            st.error("請檢查是否為同一批 55 例、兩份有效的不同專業覆核代號及完整的命盤清單。")
+            return
+        if result["identical_labels"]:
+            st.warning("兩份標註完全相同，請另行確認獨立填寫。")
+        st.caption("代號與專業資格均為自報。相符數僅表示與共識相同，不能推斷準確率。")
+        for k, title in (("fit","校準組 37 例"),("test","保留組 18 例")):
+            r = result[k]
+            st.text(f'{title} · 共識 {r["n"]}，分歧 {r["disputed"]}，缺答 {r["missing"]}\n'
+                    f'與共識相符　原引擎 {r["baseline"]}，裁決 {r["arbitration"]}，模擬調整 {r["shadow"]}\n'
+                    f'模擬改選 {r["switches"]}，新增相符 {r["gains"]}，失去相符 {r["losses"]}')
+        states = dict(insufficient_fit="校準組共識不足", insufficient_test="保留組共識不足",
+                      insufficient_switches="保留組改選案例不足", retain="保留原判斷", evaluated="已完成保留組對照")
+        st.info(states[result["status"]] + "。僅離線模擬，不修改引擎。")
+        st.download_button("下載逐案對照 JSON", json.dumps(result, ensure_ascii=False, indent=2),
+                           file_name="dual-calibration.json", mime="application/json", on_click="ignore")
+    if not st.checkbox("已完成盲審或只作診斷，展開引擎答案", key="dual_reveal"):
+        return
+    st.caption("　".join(f'{name} {report["methods"].get(k,0)}' for k,name in METHODS.items()))
+    method = st.selectbox("按裁決優先取法篩選", [None, *METHODS], format_func=lambda k: METHODS.get(k,"全部"))
+    rows = [r for r in report["rows"] if not method or r["method"]==method]
+    if not rows:
+        st.caption("此法沒有可比較案例。")
+        return
+    def label(i):
+        r = rows[i]
+        return f'{r["id"]} · {r["pillars"]} · {ZH.get(r["baseline"],"暫緩")} → ' + (
+            "、".join(ZH[e] for e in r["candidates"]) or "暫緩")
+    item = rows[st.selectbox("原引擎與裁決", range(len(rows)), format_func=label)]
+    st.text("原引擎　" + "。".join(item["explanation"]))
+    st.text("裁決　" + item["ruling"])
+    for title, key in (("逐法", "assessments"), ("反證", "counter"), ("翻案條件", "conditions")):
+        if item[key]:
+            st.text(title+"　"+"\n".join(item[key]))

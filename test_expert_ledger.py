@@ -239,6 +239,8 @@ def test_fingerprint_follows_source_not_line_endings(tmp_path, monkeypatch):
     (tmp_path / "review_layers.py").write_bytes(b"x\n")
     (tmp_path / "bazi_core.py").write_bytes(b"a\nb\n")
     before = e._fingerprint()
+    (tmp_path / "bazi_period_schools.py").write_bytes(b"period only")
+    assert e._fingerprint() == before
     (tmp_path / "bazi_core.py").write_bytes(b"a\r\nb\r\n")
     assert e._fingerprint() == before
     (tmp_path / "bazi_core.py").write_bytes(b"a\nc\n")

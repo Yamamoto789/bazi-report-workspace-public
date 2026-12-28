@@ -42,7 +42,7 @@ CASES = REVIEW_CASES | CALIBRATION_CASES | set(SAMPLE) | {row["pillars"] for row
 def _fingerprint():
     """Hash the engine source, since edits can land before ENGINE_VERSION changes."""
     digest = hashlib.sha256()
-    skip = {"bazi_agent.py", "bazi_period.py"}  # not used by the four-pillar decision
+    skip = {"bazi_agent.py", "bazi_period.py", "bazi_period_schools.py"}  # not used by the four-pillar decision
     for path in sorted(p for p in ROOT.glob("bazi_*.py") if p.name not in skip) + [ROOT / "review_layers.py"]:
         digest.update(path.name.encode() + b"\0" + path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
     return digest.hexdigest()[:12]
