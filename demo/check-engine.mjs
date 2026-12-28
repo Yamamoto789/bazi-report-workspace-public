@@ -51,3 +51,26 @@ assert.notEqual(expected[7].dst,expected[8].dst);
 assert.ok(expected[3].solar.solar_time.startsWith("2000-02-28"));
 assert.equal(expected[4].default[0],7);
 console.log(inputs.length,"WebAssembly / native Python comparisons passed");
+const chats = [
+  {sample:2,question:"為什麼這樣取用神？"},
+  {sample:2,question:"2002年呢？"},
+  {sample:2,question:"有哪些反證？"},
+  {...base,question:"綜合報告"},
+  {...base,question:"未來9999999999999999999年呢？"}
+];
+let history=[];
+for (const [n,input] of chats.entries()){
+  if (n===3) history=[];
+  const data={...input,history};
+  const reference = JSON.parse(execFileSync(process.env.PYTHON || "python", ["-c",
+    "import sys,zoneinfo;zoneinfo.reset_tzpath([]);from web_chart import cast; print(cast(sys.stdin.read()))"],
+    {cwd:fileURLToPath(new URL("../",import.meta.url)),input:JSON.stringify(data)}));
+  await scope.self.onmessage({data});
+  const turn=JSON.parse(JSON.stringify(result));
+  assert.deepEqual(turn,reference,"Agent mismatch "+n);
+  assert.ok(turn.answer && turn.tools.length && !turn.citations.length);
+  if(n===2) assert.ok(turn.tools.includes("audit") && turn.year===2002);
+  if(n===4) assert.equal(turn.years.length,10);
+  history.push(turn);
+}
+console.log("Browser worker agent and Python agree for",chats.length,"turns");

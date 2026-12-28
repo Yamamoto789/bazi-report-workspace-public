@@ -34,3 +34,7 @@ bazi_report_*.txt
 
 # Browser demo build dependencies
 /demo/node_modules/
+
+# Private retrieval data must stay outside the checkout.
+*.npz
+*.jsonl

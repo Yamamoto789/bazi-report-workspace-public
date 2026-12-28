@@ -61,7 +61,7 @@ else:
     $state = & $pythonPath -c $verify
     if ($state -eq "unsupported") { throw "Python 3.11 or newer is required." }
     if ($state -ne "ok") { Install-Requirements }
-    Invoke-Checked -Program $pythonPath -Arguments @("-c", "import streamlit, lunar_python, reportlab, requests, tzdata")
+    Invoke-Checked -Program $pythonPath -Arguments @("-c", "import streamlit, lunar_python, reportlab, requests, tzdata, numpy, opencc")
 
     if ($Check) {
         Write-Host "[OK] Python environment and required packages are ready." -ForegroundColor Green

@@ -16,7 +16,70 @@
   const placeholder = new Option("切換至合成範例", "");
   placeholder.hidden = true;
   sample.add(placeholder);
-  let worker, custom = false;
+  let worker, custom = false, birth = null;
+  let reader = null, turns = [];
+  const question = el("question"), status = el("qaStatus");
+  function resetChat() {
+    reader?.terminate();
+    reader = null;
+    turns = [];
+    question.value = "";
+    status.textContent = "";
+    el("answers").replaceChildren();
+    el("ask").disabled = false;
+  }
+  function askChart(text) {
+    if (!text.trim() || reader || worker) return;
+    const taskDone = () => {
+      reader?.terminate();
+      reader = null;
+      el("ask").disabled = false;
+    };
+    const fail = () => {
+      taskDone();
+      status.textContent = "問答引擎未能完成分析，請重試。";
+    };
+    el("ask").disabled = true;
+    status.textContent = "正在本機啟動問答工具，首次下載約 12 MB…";
+    try {
+      const task = reader = new Worker("worker.js");
+      task.onerror = () => { if (task === reader) fail(); };
+      task.onmessage = ({data}) => {
+        if (task !== reader) return;
+        if (data.busy) { status.textContent = "正在核對命盤依據…"; return; }
+        if (!data.answer) return fail();
+        taskDone();
+        turns.push(data);
+        turns = turns.slice(-12);
+        const list = el("answers");
+        list.replaceChildren();
+        for (const turn of [...turns].reverse()) {
+          const block = document.createElement("details");
+          const title = document.createElement("summary");
+          const body = document.createElement("div");
+          title.textContent = turn.question;
+          body.textContent = turn.answer;
+          block.open = turn === data;
+          block.append(title, body);
+          list.append(block);
+        }
+        if (question.value.trim() === text) question.value = "";
+        status.textContent = "依目前命盤作答 · 保留最近 12 輪，換盤時清除";
+      };
+      const input = birth || {sample:DATA.samples[Number(sample.value)]};
+      task.postMessage({...input, question:text, history:turns});
+    } catch { fail(); }
+  }
+  el("forget").onclick = resetChat;
+  el("askForm").onsubmit = e => { e.preventDefault(); askChart(question.value.trim()); };
+  el("prompts").onclick = event => {
+    const target = event.target.closest("button");
+    if (!target) return;
+    if (target.id === "askPeriod") {
+      const period = yi === null ? "第" + (di+1) + "步大運" : active.cycles[di].years[yi].year + "年流年";
+      askChart(period + "如何影響用神？");
+    } else askChart(target.textContent);
+  };
   const errors = {
     gap:"當地時鐘曾向前撥，這個時間不存在。請核對時間與時區。",
     ambiguous:"請選擇回撥前或回撥後，再按開始排盤。",
@@ -31,10 +94,13 @@
   function stop() {
     worker?.terminate();
     worker = null;
+    el("ask").disabled = Boolean(reader);
     el("compute").disabled = false;
     el("compute").textContent = "開始排盤";
   }
   function showSample(index) {
+    resetChat();
+    birth = null;
     custom = false;
     sample.value = String(index);
     el("source").textContent = "目前顯示合成範例";
@@ -49,7 +115,7 @@
     message("");
     showSample(index);
   }
-  function complete(result) {
+  function complete(result, input) {
     stop();
     if (result.error) {
       message(errors[result.error], true);
@@ -60,6 +126,8 @@
       }
       return;
     }
+    resetChat();
+    birth = input;
     custom = true;
     sample.value = "";
     showChart(result);
@@ -87,6 +155,8 @@
   form.onsubmit = event => {
     event.preventDefault();
     if (worker) return;
+    resetChat();
+    el("ask").disabled = true;
     el("compute").disabled = true;
     el("compute").textContent = "排盤中…";
     message("正在載入排盤引擎，首次約需下載 12 MB。");
@@ -96,14 +166,15 @@
       task.onmessage = ({data}) => {
         if (worker !== task) return;
         if (data.busy) message("正在本機計算四柱、大運與流年…");
-        else complete(data);
+        else complete(data, input);
       };
-      task.postMessage({
+      const input = {
         date:el("birthdate").value, time:el("birthtime").value, zone:zone.value,
         gender:el("gender").value, sect:Number(el("sect").value),
         longitude:el("longitude").value === "" ? null : el("longitude").valueAsNumber,
         fold:el("fold").value === "" ? null : Number(el("fold").value)
-      });
+      };
+      task.postMessage(input);
     } catch { complete({error:"runtime"}); }
   };
   form.addEventListener("invalid", e => {

@@ -48,6 +48,7 @@ const fields={birthdate:"",birthtime:"",gender:"",fold:"",zone:"Asia/Taipei",sec
 const setFields=values=>Object.entries(values).forEach(([key,value])=>{elements[key].value=value;});
 elements.birth.reset=()=>setFields(fields);
 elements.birth.addEventListener=()=>{};
+elements.answers.replaceChildren=()=>{};
 elements.source.focus=elements.fold.focus=()=>{};
 elements.sample.add=elements.zone.add=()=>{};
 Object.assign(context,{
@@ -96,3 +97,38 @@ assert.match(elements.progress.textContent,/重試/);
 pagehide();
 assert.equal(elements.birthdate.value,"");
 console.log("Form, repeated time, edit, clear, cancellation, sample and retry checks passed");
+
+// Never interpret question text as HTML. Never retain a conversation across charts.
+const node = () => ({children:[], append(...items){this.children.push(...items);},
+  replaceChildren(){this.children=[];}});
+document.createElement=node;
+Object.assign(elements.answers,node());
+function askChart(text){
+  elements.question.value=text;
+  elements.askForm.onsubmit({preventDefault(){}});
+}
+const raw="<b>2028 年呢？</b>";
+askChart(raw);
+assert.equal(worker.data.sample,2);
+assert.deepEqual(Array.from(worker.data.history),[]);
+worker.reply({question:raw,answer:"2028 年的條件",year:2028});
+assert.equal(elements.answers.children[0].children[0].textContent,raw);
+askChart("為什麼？");
+assert.equal(worker.data.history[0].year,2028);
+elements.forget.onclick();
+worker.reply({question:raw,answer:"stale"});
+assert.equal(elements.answers.children.length,0);
+setFields(data);
+submit();
+worker.reply(custom);
+elements.prompts.onclick({target:{closest:()=>({id:"askPeriod"})}});
+assert.equal(worker.data.date,data.birthdate);
+assert.match(worker.data.question,/年流年/);
+assert.ok(!("sample" in worker.data));
+elements.clear.onclick();
+assert.ok(worker.stopped);
+askChart("用神");
+assert.ok(!("date" in worker.data));
+assert.equal(worker.data.history.length,0);
+pagehide();
+console.log("Chart question, follow-up, stale reply, sample and personal data isolation passed");

@@ -40,6 +40,22 @@
 <section class="result" aria-live="polite"><div class="top"><h2>用神取捨</h2><span id="status"></span></div>
 <div id="reading"></div><p id="reason"></p><small id="range"></small></section>
 </div>
+<section class="assistant" aria-labelledby="qa-title">
+<div class="top"><h2 id="qa-title">命盤問答</h2><button type="button" id="forget">清除對話</button></div>
+<p>用本機規則核對這張盤。支援中文追問，未連接雲端模型或私有書庫。</p>
+<div class="prompts" id="prompts">
+<button type="button">為什麼這樣取用神？</button>
+<button type="button">格局有哪些反證？</button>
+<button type="button" id="askPeriod">分析所選歲運</button>
+<button type="button">綜合報告</button>
+</div>
+<form id="askForm" autocomplete="off">
+<input id="question" aria-label="命盤問題" placeholder="例如，2028 年的用神有變嗎？" maxlength="400" required>
+<button id="ask" type="submit" disabled>提問</button>
+</form>
+<small id="qaStatus" role="status"></small>
+<div id="answers"></div>
+</section>
 <section class="timeline"><div class="top"><h2>大運</h2><small>選擇一柱，查看整步大運</small></div>
 <div id="cycles" class="options"></div><div class="top"><h2>流年</h2><small>交運年分段顯示，重按已選年份可取消</small></div>
 <div id="years" class="options"></div></section>

@@ -1,5 +1,4 @@
 """Build the static, client-side web demo. No access to workstation client state."""
-import datetime as dt
 import json
 from pathlib import Path
 from shutil import copyfile
@@ -7,7 +6,7 @@ from importlib.metadata import distribution
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 from bazi_engine import ENGINE_VERSION, calculate_bazi
-from web_chart import view
+from web_chart import view, sample_input
 
 ROOT = Path(__file__).resolve().parent
 DEST = ROOT / "tmp" / "bazi-demo" / "dist"
@@ -15,12 +14,11 @@ SAMPLES = [(2, 2, 1), (26, 2, 1), (34, 2, 2), (1, 2, 10), (36, 3, 2)]
 
 
 def chart_for(index):
-    return calculate_bazi(dt.date(1980, 1, 1) + dt.timedelta(days=109 * index),
-                          dt.time(index % 24, 32), "Asia/Shanghai", "Female" if index % 2 else "Male")
+    return calculate_bazi(*sample_input(index))
 
 
 # Only the public rules and the view adapter may enter the browser package.
-MODULES = """bazi_climate bazi_command bazi_core bazi_decision bazi_engine bazi_exceptional
+MODULES = """bazi_agent bazi_climate bazi_command bazi_core bazi_decision bazi_engine bazi_exceptional
 bazi_flow bazi_forces bazi_interactions bazi_pattern bazi_peer bazi_period bazi_remedy
 bazi_roles bazi_strength bazi_structure bazi_transform bazi_yongshen solar_clock web_chart""".split()
 
@@ -67,7 +65,7 @@ if __name__ == "__main__":
     zones = package_runtime(DEST)
     for name in ("index.html", "style.css", "app.js", "input.js", "worker.js"):
         copyfile(ROOT / "demo" / name, DEST / name)
-    data = dict(version=ENGINE_VERSION, zones=zones,
+    data = dict(version=ENGINE_VERSION, zones=zones, samples=[i for i, _, _ in SAMPLES],
                 cases=[view(chart_for(i), di, yi) for i, di, yi in SAMPLES])
     (DEST / "cases.js").write_text("const DATA=" + json.dumps(data, ensure_ascii=False,
                                     separators=(",", ":")) + ";\n", encoding="utf-8")

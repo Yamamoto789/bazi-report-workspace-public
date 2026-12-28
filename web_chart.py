@@ -58,10 +58,21 @@ def select_period(chart, today):
     return index, annual, ""
 
 
+def sample_input(index):
+    return (dt.date(1980, 1, 1) + dt.timedelta(days=109 * index),
+            dt.time(index % 24, 32), "Asia/Shanghai", "Female" if index % 2 else "Male")
+
+
 def cast(raw):
     """Accept data only. Never reflect untrusted input into the HTML renderer."""
     try:
         data = json.loads(raw)
+        question = data.get("question")
+        if question is not None and (not isinstance(question, str) or not question.strip() or len(question) > 400):
+            return '{"error":"question"}'
+        if question and "sample" in data:
+            day, clock, zone, gender = sample_input(data["sample"])
+            data.update(date=day.isoformat(), time=clock.isoformat(), zone=zone, gender=gender, sect=2)
         day = dt.date.fromisoformat(data["date"])
         clock = dt.time.fromisoformat(data["time"])
         zone = data["zone"]
@@ -80,6 +91,10 @@ def cast(raw):
     except (TypeError, ValueError, KeyError, ZoneInfoNotFoundError, OverflowError):
         return '{"error":"invalid"}'
     today = now.astimezone(dt.timezone(dt.timedelta(hours=8))).date()
+    if question:
+        from bazi_agent import ask
+        turn = ask(chart, question, data.get("history", [])[-12:], today=today)
+        return json.dumps(turn, ensure_ascii=False)
     di, yi, note = select_period(chart, today)
     result = view(chart, di, yi)
     result.update(direction=chart["luck"]["direction"], start=chart["luck"]["start_solar_date"],

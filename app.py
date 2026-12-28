@@ -1382,8 +1382,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-tab_chart, tab_editor, tab_export = st.tabs(
-    [T["tab_chart"], T["tab_editor"], T["tab_export"]]
+tab_chart, tab_agent, tab_editor, tab_export = st.tabs(
+    [T["tab_chart"], tr("命盤問答", "Chart assistant"), T["tab_editor"], T["tab_export"]]
 )
 
 
@@ -1831,6 +1831,11 @@ with tab_chart:
 # ---------------------------------------------------------------------------
 # Tab 2 — editable report draft
 # ---------------------------------------------------------------------------
+
+with tab_agent:
+    from agent_ui import agent_panel
+    agent_panel(chart_data, (s.case_id, client_now["name"], s.get("chart_cache", (None,))[0]), LLM, tr)
+
 
 with tab_editor:
     if not s.draft_meta:
