@@ -22,6 +22,9 @@ def evaluate_files(files):
 
 
 def review_panel(tr):
+    if st.toggle(tr("三套取用盲評", "Blind comparison of three decisions"), key="show_benchmark"):
+        _blind_panel(tr)
+        return
     sheets = _comparison(tr)
     if st.toggle(tr("專業評測與校準", "Professional calibration"), key="show_calibration"):
         _calibration_panel(tr, sheets)
@@ -31,10 +34,76 @@ def review_panel(tr):
         _dual_panel()
 
 
+def _blind_panel(tr):
+    from expert_ui import FIELD_NAMES
+    from blind_evaluation import PRO, PILOT, evaluate, freeze
+    kind = st.radio(tr("覆核來源", "Review source"), [PRO, PILOT], horizontal=True,
+                    format_func=lambda k: tr("專業覆核者自報", "Self-declared professionals") if k == PRO
+                    else tr("雙模型預演", "Model pilot"), key="bench_kind")
+    if kind == PRO:
+        from professional_calibration import blind_form
+        st.download_button(tr("下載 84 例空白盲表", "Download 84-case blind form"), blind_form(),
+                           file_name="review84.html", mime="text/html", on_click="ignore")
+    else:
+        from pilot_review import questions
+        st.download_button(tr("下載模型空白題單", "Download model questions"), questions(),
+                           file_name="blind.txt", mime="text/plain", on_click="ignore")
+        st.caption(tr("模型預演使用另一批合成四柱，不能當作專業驗證。", "Separate synthetic pilot. No professional labels."))
+    st.caption(tr("交卷前先封存預測，僅交付空白盲表。兩份答案都收齊後再上傳。",
+                  "Freeze predictions before review. Share only blank forms. Upload after both reviews."))
+    with st.expander(tr("主辦人封存 · 請勿交給覆核者", "Organizer only · keep from reviewers")):
+        st.download_button(tr("下載本版預測", "Freeze predictions"), json.dumps(freeze(kind), ensure_ascii=False),
+                           file_name=f"{kind}-predictions.json", mime="application/json", on_click="ignore")
+    saved = st.file_uploader(tr("封存預測", "Frozen predictions"), type="json", max_upload_size=1,
+                             key="bench_frozen_" + kind)
+    files = st.file_uploader(tr("兩份完整題單，未判讀可留白", "Two full sheets, blanks allowed"),
+                             type="json", accept_multiple_files=True, max_upload_size=1, key="bench_files_" + kind)
+    if not saved or not files:
+        return
+    if len(files) != 2:
+        st.info(tr("請一次提交兩份獨立標註。", "Upload two independent sheets."))
+        return
+    scope = "all" if st.checkbox(tr("揭露保留組與全組結果", "Reveal held-out and combined results"),
+                                 key=f"bench_reveal_{kind}_{saved.file_id}_" + "_".join(f.file_id for f in files)) else "fit"
+    try:
+        report = evaluate(read_files(files), kind=kind, scope=scope, frozen=read_files([saved])[0])
+    except (ValueError, RecursionError):
+        st.error(tr("請核對封存版本、來源、兩個不同代號和 84 例題單。", "Check frozen version, source, distinct IDs and 84 cases."))
+        return
+    if report["identical_labels"]:
+        st.warning(tr("這批標註完全相同，請核對獨立性。", "Identical labels. Check independence."))
+    st.caption(tr("相符僅指與兩人共識相同。僅在雙方同選五行時計算作答率與方向相符率。分歧或並列不算暫緩相符。",
+                  "Only shared element choices count towards coverage and precision. Conflicts and ties are not deferrals."))
+    names = dict(baseline=tr("原引擎", "Original"), schools=tr("四法裁決", "Four methods"), final=tr("綜合結論", "Final"))
+    for part, stats in report["metrics"].items():
+        st.markdown("**" + dict(fit=tr("校準組", "Fit"), test=tr("保留組", "Test"), all=tr("全組", "All"))[part] + "**")
+        st.write(tr("共識選行 {selected} · 共識暫緩 {deferred} · 意見不同 {disputed} · 缺標 {missing}",
+                    "Shared choices {selected} · Both deferred {deferred} · Disputed {disputed} · Missing {missing}").format(**stats))
+        table = []
+        for key, m in stats["methods"].items():
+            answered = m["hit"] + m["wrong"]
+            table.append({tr("取用結果", "Method"): names[key], tr("作答 / 共識選行", "Answered / selected"): f'{answered}/{stats["selected"]}' if stats["selected"] else "—",
+                          tr("同向 / 作答", "Matched / answered"): f'{m["hit"]}/{answered}' if answered else "—",
+                          tr("異向", "Wrong"): m["wrong"], tr("未單選", "No single choice"): m["abstain"],
+                          tr("同暫緩", "Both deferred"): m["both_defer"], tr("仍給方向", "Overcalled"): m["overcall"],
+                          tr("暫緩時分歧或並列", "Unresolved on defer"): m["unresolved_on_defer"]})
+        st.dataframe(table, hide_index=True)
+        change = stats["vs_baseline"]["final"]
+        st.caption(tr("綜合結論相較原引擎新增 {gained} 例同向，失去 {lost} 例。原引擎另有 {alt} 例次選同向，未計入首選。",
+                      "Final versus original · {gained} gained, {lost} lost. {alt} alternative matches excluded.")
+                   .format(**change, alt=stats["baseline_alternative_hit"]))
+        with st.expander(tr("分層相符與分歧", "Layer agreement and disputes")):
+            st.dataframe([{tr("項目", "Layer"): tr(*FIELD_NAMES[k]), tr("相符", "Matched"): v["matched"],
+                           tr("不同", "Different"): v["different"], tr("分歧", "Disputed"): v["disputed"],
+                           tr("缺標", "Missing"): v["missing"]} for k,v in stats["layers"].items()], hide_index=True)
+    st.download_button(tr("下載三套取用逐例報告", "Download paired results"), json.dumps(report, ensure_ascii=False, indent=2),
+                       file_name=f"{kind}-{scope}.json", mime="application/json", on_click="ignore")
+
+
 def _comparison(tr):
     """Show the comparison and return the sheets that passed validation."""
-    st.caption(tr("独立合成案例，与当前客户无关。两位顾问分别离线填写后，再导入 JSON。",
-                  "Synthetic cases only. Each reviewer fills a separate offline form before importing JSON."))
+    st.caption(tr("下方用神比对只看原引擎。要比较综合结论或保留验证组，请先开启「三套取用盲評」。",
+                  "Below, element scoring uses the original decision. For final conclusions or a holdout, enable blind comparison first."))
     st.download_button(tr("下载繁体中文盲表 · 36 例", "Download blind form · 36 cases (Traditional Chinese)"),
                        REVIEW_FORM.read_bytes(), file_name=REVIEW_FORM.name, mime="text/html", on_click="ignore")
     files = st.file_uploader(tr("导入一至两份盲表结果", "Import one or two review sheets"),
