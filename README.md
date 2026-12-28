@@ -1,12 +1,14 @@
 # 八字報告工作台 · Bazi Report Workspace
 
+**[直接排盤 · GitHub Pages](https://yamamoto789.github.io/bazi-report-workspace-public/)**　·　[備用入口 · ChatGPT Sites](https://bazi-workspace-lab.circlet-skyline-8f.chatgpt.site)
+
 供顧問在本機排盤、討論問題、編輯中英文報告與審核交付。排盤和本機初讀不需要 API 金鑰。介面和報告語言可分別選擇。
 
 本機工作台與線上 Demo 共用 v0.9.1 引擎。原局和每段歲運各有一個用神結論，保留取向分歧與暫緩原因。熱濕或寒燥並見時，調候不單獨指定用神。
 
 ## 線上 Demo · v0.9.1
 
-[開啟八字研判室](https://bazi-workspace-lab.circlet-skyline-8f.chatgpt.site) · 任何有連結的人都能直接試用。可自行排盤，也可直接切換合成範例。
+[八字研判室](https://yamamoto789.github.io/bazi-report-workspace-public/) 免登入，可自行排盤，也可直接切換合成範例。
 
 在「自行排盤」輸入出生日期、出生地當時的鐘面時間和性別，確認時區後按「開始排盤」。預設於午夜換日，進階設定可選子初換日。若當地時鐘回撥造成時間重複，請選擇第一次或第二次。
 
@@ -77,6 +79,8 @@ python -m streamlit run app.py --server.address 127.0.0.1
 已登入 Claude Code 的電腦可直接選用 Claude Sonnet。若使用 GPT 或相容服務，依下方說明設定端點。按「選用 AI 解釋」查看本輪問題與命盤證據。按下確認才送出。遠端模型不附書庫摘錄，回環端點另可勾選最多四段短引文。使用前先確認該服務不會轉送到外部。模型可選最多兩個工具讓本機重新核對。這項功能與報告編修分開。
 
 ### 在本機重建互動 Demo
+
+推送至 `main` 後，[GitHub Actions](https://github.com/Yamamoto789/bazi-report-workspace-public/actions/workflows/pages.yml) 會從乾淨的工作目錄建置 Demo，核對表單、範例、排盤與問答，通過後只將 `tmp/bazi-demo/dist` 發布至 GitHub Pages。ChatGPT Sites 備用站獨立部署。
 
 安裝上述依賴及 Node.js 18 以上版本，啟用 Python 虛擬環境後執行以下指令。檢查會比對合成案例在 WebAssembly 與本機 Python 的完整輸出。瀏覽器需在 HTTP 或 HTTPS 下啟用背景排盤，請開啟 [本機示範頁](http://127.0.0.1:8000)，只提供建置目錄。
 
