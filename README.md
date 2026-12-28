@@ -1,6 +1,6 @@
 # 八字報告工作台 · Bazi Report Workspace
 
-**[直接排盤 · GitHub Pages](https://yamamoto789.github.io/bazi-report-workspace-public/)**　·　[備用入口 · ChatGPT Sites](https://bazi-workspace-lab.circlet-skyline-8f.chatgpt.site)
+**[直接排盤 · GitHub Pages](https://yamamoto789.github.io/bazi-report-workspace-public/)**
 
 供顧問在本機排盤、討論問題、編輯中英文報告與審核交付。排盤和本機初讀不需要 API 金鑰。介面和報告語言可分別選擇。
 
@@ -80,7 +80,7 @@ python -m streamlit run app.py --server.address 127.0.0.1
 
 ### 在本機重建互動 Demo
 
-推送至 `main` 後，[GitHub Actions](https://github.com/Yamamoto789/bazi-report-workspace-public/actions/workflows/pages.yml) 會從乾淨的工作目錄建置 Demo，核對表單、範例、排盤與問答，通過後只將 `tmp/bazi-demo/dist` 發布至 GitHub Pages。ChatGPT Sites 備用站獨立部署。
+推送至 `main` 後，[GitHub Actions](https://github.com/Yamamoto789/bazi-report-workspace-public/actions/workflows/pages.yml) 會從乾淨的工作目錄建置 Demo，核對表單、範例、排盤與問答，通過後只將 `tmp/bazi-demo/dist` 發布至 GitHub Pages。
 
 安裝上述依賴及 Node.js 18 以上版本，啟用 Python 虛擬環境後執行以下指令。檢查會比對合成案例在 WebAssembly 與本機 Python 的完整輸出。瀏覽器需在 HTTP 或 HTTPS 下啟用背景排盤，請開啟 [本機示範頁](http://127.0.0.1:8000)，只提供建置目錄。
 
