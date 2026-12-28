@@ -8,11 +8,12 @@ from zipfile import BadZipFile
 import streamlit as st
 
 from bazi_agent import ask, ZH
+from bazi_schools import analyze_schools
 from chart_model import CHECKS, providers
 from private_library import current, index_path
 from source_review import LABEL, review
 
-SUGGESTIONS = ("為什麼這樣取用神？", "格局有何反證？", "今年流年如何影響用神？", "綜合報告")
+SUGGESTIONS = ("為什麼這樣取用神？", "格局有何反證？", "四法比較", "綜合報告")
 
 
 def evidence_payload(turn, passages=False):
@@ -105,6 +106,82 @@ def _model_panel(turn, configured, tr, chart):
             st.text(answer)
 
 
+def _period_prompt(chart, state):
+    cycles = chart["luck"]["da_yun"]
+    di, yi = state.get("sel_dayun_idx"), state.get("sel_liunian_idx")
+    if not isinstance(di, int) or not 0 <= di < len(cycles):
+        return "尚未選擇歲運", "今年流年如何影響用神？"
+    cycle = cycles[di]
+    label, ref = cycle["ganzhi"] + "大運", f"第{di+1}步大運"
+    segment = cycle
+    if isinstance(yi, int) and 0 <= yi < len(cycle["liu_nian"]):
+        segment = cycle["liu_nian"][yi]
+        label += f" · {segment['year']} 年 {segment['ganzhi']}流年"
+        ref = f"{segment['year']}年流年（按 {segment['start_date']} 所在分段）"
+    return (f"{label} · {segment['start_date']} 至 {segment['end_date']}（不含末日）",
+            ref + "如何影響用神？")
+
+
+def _lines(rows):
+    if rows:
+        st.text("\n".join("・" + row for row in dict.fromkeys(rows)))
+
+
+def _schools_panel(result):
+    st.markdown("**原局四法**　" + result["summary"])
+    st.caption(f"有 {len(result['compared'])} 法提出方向。各法共用命盤資料，交集不代表獨立驗證。")
+    names = {m["id"]:m["name"] for m in result["methods"]}
+    for item in result["overlaps"]:
+        st.text(f"{names[item['left']]}與{names[item['right']]}同取" + "、".join(ZH[e] for e in item["elements"]))
+    for clash in result["conflicts"]:
+        st.warning(clash["reason"])
+    for method in result["methods"]:
+        choice = "、".join(ZH[e] for e in method["candidates"])
+        direction = choice or ("暫緩" if method["status"] == "withheld" else "無偏向")
+        with st.expander(f"{method['name']} · {direction}　{method['summary']}"):
+            if method["avoid"]:
+                st.caption("此法所忌 · " + "、".join(ZH[e] for e in method["avoid"]))
+            for label, key in (("命盤依據","evidence"),("反證","counter"),("成立條件","conditions")):
+                if method[key]:
+                    st.caption(label)
+                    _lines(method[key])
+
+
+def _show_turn(turn, tr):
+    st.text(turn["headline"])
+    _lines(turn["notes"])
+    for item in turn["sections"]:
+        _lines(item["rows"])
+        _lines(item["limits"])
+    basis, objections, sources = st.tabs([tr("命盤依據","Evidence"), tr("反證","Counterevidence"),
+                                        tr("古籍核對","Source review")])
+    with basis:
+        if turn.get("schools"):
+            _schools_panel(turn["schools"])
+        for item in turn["sections"]:
+            if item["title"] == "四法比較":
+                continue
+            with st.expander(item["title"] + " · " + item["conclusion"], expanded=item is turn["sections"][0]):
+                _lines(item["evidence"])
+    with objections:
+        against = [item for item in turn["sections"] if item["counter"]]
+        if not against:
+            st.caption("這一輪未列出明確反證。可追問「哪些前提可能推翻結論？」")
+        for item in against:
+            st.caption(item["title"])
+            _lines(item["counter"])
+    with sources:
+        if turn.get("review"):
+            st.text(turn["answer"].partition("【來源】")[2].strip())
+            _review_panel(turn["review"], tr)
+        else:
+            st.caption(tr("本輪未查書。啟用本機書庫後重新提問即可核對。", "No books consulted this turn."))
+        if turn["citations"]:
+            with st.expander(tr("相關段落 · 供人工對照", "Retrieved passages")):
+                for n, row in enumerate(turn["citations"], 1):
+                    _show_passage(row, f"B{n} ")
+
+
 def agent_panel(chart, identity, provider, tr):
     state = st.session_state
     if state.get("qa_identity") != identity or not chart:
@@ -113,7 +190,14 @@ def agent_panel(chart, identity, provider, tr):
     if not chart:
         st.info(tr("請先核對排盤資料。", "Check chart inputs first."))
         return
-    st.subheader(tr("命盤問答", "Chart assistant"))
+    period, prompt = _period_prompt(chart, state)
+    heading, action = st.columns([3, 1], vertical_alignment="center")
+    pillars = "　".join(f"{label} {p['ganzhi'] if p else '未知'}" for label,p in
+                        zip("年月日時", chart["pillars"].values()))
+    heading.subheader(pillars)
+    heading.caption(period + "　·　在排盤頁切換大運與流年")
+    use_period = action.button("分析今年" if period == "尚未選擇歲運" else "分析所選歲運",
+                               key="qa_period", width="stretch")
     st.caption(tr("依目前命盤使用本機規則，支援中文追問。保留最近 12 輪，切換個案或改盤時清除。問答不會寫入報告。",
                   "Ask in Chinese. Last 12 turns only, cleared on chart change and excluded from reports."))
     use = st.toggle(tr("查閱私有書庫", "Consult private texts"), key="qa_library",
@@ -124,7 +208,7 @@ def agent_panel(chart, identity, provider, tr):
             library = current()
         except (OSError, ValueError, KeyError, BadZipFile, EOFError):
             st.warning(tr("索引無法讀取，請重新建置。", "Rebuild the unreadable index."))
-    if not library and any(t.get("citations") for t in state.get("qa_history", [])):
+    if not library and any(t.get("review") for t in state.get("qa_history", [])):
         _reset_history()
     if library:
         options = [d["book"] for d in library.catalog]
@@ -144,9 +228,9 @@ def agent_panel(chart, identity, provider, tr):
         st.caption(tr("目前只用命盤規則，沒有查閱古籍。", "Rules only. No books consulted."))
     history = state.setdefault("qa_history", [])
     cols = st.columns(len(SUGGESTIONS))
-    question = None
+    question = prompt if use_period else None
     for i, suggestion in enumerate(SUGGESTIONS):
-        if cols[i].button(suggestion, key=f"qa_quick_{i}"):
+        if cols[i].button(suggestion, key=f"qa_quick_{i}", width="stretch"):
             question = suggestion
     with st.form("ask_chart", clear_on_submit=True):
         text = st.text_input(tr("你的問題", "Question"), key="qa_question", max_chars=400,
@@ -161,21 +245,24 @@ def agent_panel(chart, identity, provider, tr):
         del history[:-12]
         state.pop("qa_passages", None)
     if not history:
+        _schools_panel(analyze_schools(chart))
         return
+    if len(history) > 1:
+        with st.expander(f"先前對話 · {len(history)-1} 輪"):
+            for old in history[:-1]:
+                st.text(old["question"])
+                st.text(old["answer"])
+                if old.get("review"):
+                    _review_panel(old["review"], tr)
+                if old.get("model"):
+                    st.text(old["model"]["explanation"])
+    latest = history[-1]
+    with st.chat_message("user"):
+        st.text(latest["question"])
+    with st.chat_message("assistant"):
+        _show_turn(latest, tr)
+        _model_panel(latest, provider, tr, chart)
     st.button(tr("清除對話", "Clear conversation"), key="qa_clear", on_click=_reset_history)
-    for i,turn in enumerate(reversed(history)):
-        with st.expander(f"{len(history)-i} · " + "、".join(turn["topics"]), expanded=i==0):
-            st.text(turn["question"])
-            st.caption(" · ".join(turn["topics"]))
-            st.text(turn["answer"])
-            if turn.get("review"):
-                _review_panel(turn["review"], tr)
-            if turn["citations"]:
-                st.caption(tr("候選原文 · 行號依本機轉錄檔，相關段落不等於命盤結論。", "Candidate texts, with transcription lines."))
-            for n,row in enumerate(turn["citations"], 1):
-                _show_passage(row, f"B{n} ")
-            if i == 0:
-                _model_panel(turn, provider, tr, chart)
 
 
 def _review_panel(checks, tr):
@@ -187,7 +274,8 @@ def _review_panel(checks, tr):
         st.text(f"{check['scope']} · {check['claim']}  ·  {label}")
         for hit in check["evidence"]:
             st.text(f"{LABEL[hit['status']]} · 《{hit['book']}》{hit['title']} · {hit['edition']} · "
-                       f"L{hit['line']}–{hit['end']} · {hit['id']}")
+                       f"L{hit['line']}–{hit['end']} · {' / '.join(hit['ids'])}")
+            st.text(" · ".join([hit["reason"], *hit["conditions"]]))
             st.text(hit["quote"])
 
 

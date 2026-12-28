@@ -28,6 +28,33 @@
     el("answers").replaceChildren();
     el("ask").disabled = false;
   }
+  function node(tag, text) {
+    const child = document.createElement(tag);
+    child.textContent = text;
+    return child;
+  }
+  function renderAnswer(body, turn) {
+    if (!turn.sections) { body.textContent = turn.answer; return; }
+    body.append(node("strong", turn.headline));
+    for (const note of turn.notes) body.append(node("p", note));
+    for (const item of turn.sections) {
+      for (const row of item.rows) body.append(node("p", row));
+      for (const limit of item.limits) body.append(node("small", item.title+" · "+limit));
+    }
+    for (const [key,label] of [["evidence","命盤依據"],["counter","反證與分歧"]]) {
+      const items = turn.sections.filter(item => item[key].length);
+      if (!items.length) continue;
+      const panel = document.createElement("details");
+      panel.append(node("summary",label));
+      for (const item of items) {
+        panel.append(node("b",item.title+" · "+item.conclusion));
+        const list = document.createElement("ul");
+        for (const row of item[key]) list.append(node("li",row));
+        panel.append(list);
+      }
+      body.append(panel);
+    }
+  }
   function askChart(text) {
     if (!text.trim() || reader || worker) return;
     const taskDone = () => {
@@ -58,7 +85,7 @@
           const title = document.createElement("summary");
           const body = document.createElement("div");
           title.textContent = turn.question;
-          body.textContent = turn.answer;
+          renderAnswer(body, turn);
           block.open = turn === data;
           block.append(title, body);
           list.append(block);
@@ -67,7 +94,9 @@
         status.textContent = "依目前命盤作答 · 保留最近 12 輪，換盤時清除";
       };
       const input = birth || {sample:DATA.samples[Number(sample.value)]};
-      task.postMessage({...input, question:text, history:turns});
+      const history = turns.map(({chart,topics,segments,year,years,state}) =>
+        ({chart,topics,segments,year,years,state}));
+      task.postMessage({...input, question:text, history});
     } catch { fail(); }
   }
   el("forget").onclick = resetChat;
@@ -76,7 +105,8 @@
     const target = event.target.closest("button");
     if (!target) return;
     if (target.id === "askPeriod") {
-      const period = yi === null ? "第" + (di+1) + "步大運" : active.cycles[di].years[yi].year + "年流年";
+      const period = yi === null ? "第" + (di+1) + "步大運" : active.cycles[di].years[yi].year +
+        "年流年（按 " + active.cycles[di].years[yi].start + " 所在分段）";
       askChart(period + "如何影響用神？");
     } else askChart(target.textContent);
   };

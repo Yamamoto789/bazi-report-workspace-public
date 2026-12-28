@@ -14,9 +14,13 @@ const context=vm.createContext({document});
 vm.runInContext(load('cases.js')+'\n'+load('app.js'),context);
 const cases=vm.runInContext('DATA.cases',context);
 function pick(key,i){elements[key].onclick({target:{closest:()=>({dataset:{i}})}})}
+assert.equal(new Set(cases.map(c=>c.schools.status)).size,4);
 let n=0;
 for(const [i,c] of cases.entries()){
   elements.sample.onchange({target:{value:i}});
+  assert.equal(elements.schoolSummary.textContent,c.schools.summary);
+  assert.equal(elements.methods.innerHTML.match(/<details>/g).length,4);
+  for(const clash of c.schools.conflicts) assert.ok(elements.conflicts.innerHTML.includes(clash.reason));
   for(const [di,d] of c.cycles.entries()){
     pick('cycles',di);
     for(const [j,r] of [d,...d.years].entries()){
@@ -111,10 +115,16 @@ const raw="<b>2028 年呢？</b>";
 askChart(raw);
 assert.equal(worker.data.sample,2);
 assert.deepEqual(Array.from(worker.data.history),[]);
-worker.reply({question:raw,answer:"2028 年的條件",year:2028});
+worker.reply({question:raw,answer:"2028 年的條件",year:2028,headline:raw,notes:[],
+  sections:[{title:"四法比較",conclusion:"測試",rows:["時段"],limits:["待核"],counter:[raw],evidence:["依據"]}]});
+const body=elements.answers.children[0].children[1];
+assert.equal(body.children[0].textContent,raw);
+assert.equal(body.children.at(-1).children[0].textContent,"反證與分歧");
+assert.equal(body.children.at(-1).children.at(-1).children[0].textContent,raw);
 assert.equal(elements.answers.children[0].children[0].textContent,raw);
 askChart("為什麼？");
 assert.equal(worker.data.history[0].year,2028);
+assert.ok(!("answer" in worker.data.history[0]));
 elements.forget.onclick();
 worker.reply({question:raw,answer:"stale"});
 assert.equal(elements.answers.children.length,0);
@@ -124,6 +134,7 @@ worker.reply(custom);
 elements.prompts.onclick({target:{closest:()=>({id:"askPeriod"})}});
 assert.equal(worker.data.date,data.birthdate);
 assert.match(worker.data.question,/年流年/);
+assert.ok(worker.data.question.includes(custom.cycles[custom.default[0]].years[custom.default[1]].start));
 assert.ok(!("sample" in worker.data));
 elements.clear.onclick();
 assert.ok(worker.stopped);

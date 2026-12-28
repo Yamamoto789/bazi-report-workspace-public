@@ -17,7 +17,24 @@ const trad=s=>s.replaceAll("杀","殺").replaceAll("财","財").replaceAll("伤"
 const row=(title,sub,right)=>'<div class="row"><div><b>'+title+'</b><small>'+sub+'</small></div><em>'+right+'</em></div>';
 const button=(p,i,active,label)=>'<button data-i="'+i+'" aria-pressed="'+active+'"><small>'+label+'</small><b>'+p.pillar[0]+'</b></button>';
 let active,di=0,yi=null,tab="relief";
-function showChart(chart){active=chart;[di,yi]=chart.default;render()}
+const schoolLabel={insufficient:"證據不足",agreement:"有共同取向",partial:"部分交集",divergent:"取向分歧"};
+const escapeText=s=>s.replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+function showSchools(result){
+ const methods=Object.fromEntries(result.methods.map(m=>[m.id,m.name]));
+ el("schoolCount").textContent=schoolLabel[result.status]+" · "+result.compared.length+" 法提出方向";
+ el("schoolSummary").textContent=result.summary;
+ el("methods").innerHTML=result.methods.map(m=>{
+   const choice=m.candidates.map(elem).join("、")||(m.status==="withheld"?"暫緩":"無偏向");
+   const rows=[["此法所忌",m.avoid.map(elem)],["依據",m.evidence],["成立條件",m.conditions],["反證",m.counter]];
+   return '<details><summary><b>'+escapeText(m.name)+'</b>　'+choice+'<small>'+escapeText(m.summary)+'</small></summary>'+
+     rows.filter(([,items])=>items.length).map(([title,items])=>'<h3>'+title+'</h3><ul>'+
+       items.map(x=>'<li>'+escapeText(x)+'</li>').join("")+'</ul>').join("")+'</details>';
+ }).join("");
+ const overlaps=result.overlaps.map(x=>methods[x.left]+"與"+methods[x.right]+"同取"+x.elements.map(elem).join("、"));
+ el("conflicts").innerHTML=overlaps.map(s=>'<p>'+escapeText(s)+'</p>').join("")+
+   result.conflicts.map(x=>'<p class="clash">'+escapeText(x.reason)+'</p>').join("");
+}
+function showChart(chart){active=chart;[di,yi]=chart.default;showSchools(chart.schools);render()}
 function changeCase(i){showChart(DATA.cases[i])}
 function render(){
  const c=active, d=c.cycles[di], r=yi===null?d:d.years[yi];
@@ -34,6 +51,7 @@ function render(){
  el("cycles").innerHTML=c.cycles.map((p,i)=>button(p,i,di===i,p.start.slice(0,4)+" 起")).join("");
  el("years").innerHTML=d.years.map((p,i)=>button(p,i,yi===i,p.year)).join("");
  el("scope").textContent=d.pillar[0]+"大運"+(yi===null?"":" · "+r.pillar[0]+"流年");
+ el("focus").textContent="所選歲運 · "+el("scope").textContent+"　"+r.start+" 至 "+r.end+"（不含末日）";
  document.querySelectorAll("[data-tab]").forEach(b=>b.setAttribute("aria-pressed",b.dataset.tab===tab));
  let html="";
  if(r.status==="withheld"){
@@ -51,7 +69,7 @@ function render(){
  }
  el("detail").innerHTML=html
 }
-el("sample").innerHTML=DATA.cases.map((c,i)=>'<option value="'+i+'">'+c.pillars.map(p=>p[0]).join("　")+'</option>').join("");
+el("sample").innerHTML=DATA.cases.map((c,i)=>'<option value="'+i+'">'+c.pillars.map(p=>p[0]).join(" ")+" · "+schoolLabel[c.schools.status]+'</option>').join("");
 el("sample").onchange=e=>changeCase(Number(e.target.value));
 el("version").textContent="v"+DATA.version;
 el("key").innerHTML=Object.entries(names).map(([k,v])=>'<span style="color:var(--'+k+')"><i></i>'+v+'</span>').join("")+"<small>末列為藏干</small>";

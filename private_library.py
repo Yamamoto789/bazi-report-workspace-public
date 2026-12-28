@@ -59,7 +59,7 @@ def tokens(s):
     return [part[i:i+2] for part in re.findall("[一-鿿]+", s) for i in range(len(part)-1)]
 
 
-def passages(cfg):
+def passages(cfg, *, verify=False):
     """Keep original line numbers. Empty headings and synthetic aggregate sections are skipped."""
     raw = kb._read_lines(cfg)
     section, title, lines, size = 0, cfg.intro_title, [], 0
@@ -67,9 +67,14 @@ def passages(cfg):
     def pack():
         start, end = lines[0][0], lines[-1][0]
         text = "\n".join(s for _, s in lines)
-        return dict(id=f"{cfg.sid_prefix}-{section:03d}-{start}", book=cfg.title,
+        doc = dict(id=f"{cfg.sid_prefix}-{section:03d}-{start}", book=cfg.title,
                     title=title, line=start, end=end, school="子平", edition=cfg.edition,
-                    source=cfg.path.name, text=text, body=normalize(text), heading=normalize(title))
+                    source=cfg.path.name, text=text)
+        if verify:
+            doc.update(numbers=[i for i, _ in lines], section=section)
+        else:
+            doc.update(body=normalize(text), heading=normalize(title))
+        return doc
 
     for number, raw_line in enumerate(raw, 1):
         line = raw_line.strip()

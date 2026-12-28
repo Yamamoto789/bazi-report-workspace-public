@@ -12,7 +12,7 @@
 <div class="meta">原局與歲運 <span id="version"></span></div>
 <a href="https://github.com/Yamamoto789/bazi-report-workspace-public" target="_blank" rel="noopener">GitHub</a></div></header>
 <main>
-<div class="intro"><div><h1>八字排盤與歲運</h1><p>輸入出生地的當地時間，或選一組範例，查看大運與流年如何影響用神。</p></div>
+<div class="intro"><div><h1>八字排盤與歲運</h1><p>輸入出生地的當地時間，或選一組範例，比較四種取用方法，追問歲運變化。</p></div>
 <label>合成範例<select id="sample"></select></label></div>
 <section class="entry" aria-labelledby="entry-title">
 <div class="top"><h2 id="entry-title">自行排盤</h2><small>出生資料只在此頁運算，不上傳、不另存。</small></div>
@@ -40,12 +40,24 @@
 <section class="result" aria-live="polite"><div class="top"><h2>用神取捨</h2><span id="status"></span></div>
 <div id="reading"></div><p id="reason"></p><small id="range"></small></section>
 </div>
+<section class="timeline"><div class="top"><h2>大運</h2><small>選擇一柱，查看整步大運</small></div>
+<div id="cycles" class="options"></div><div class="top"><h2>流年</h2><small>交運年分段顯示，重按已選年份可取消</small></div>
+<div id="years" class="options"></div></section>
+<section class="schools" aria-labelledby="school-title">
+<div class="top"><h2 id="school-title">原局四法</h2><span id="schoolCount"></span></div>
+<p id="schoolSummary"></p>
+<div id="methods"></div>
+<div id="conflicts"></div>
+<small>展開各法查看成立條件和反證。四法共用原局資料，不以票數更改用神。</small>
+</section>
 <section class="assistant" aria-labelledby="qa-title">
 <div class="top"><h2 id="qa-title">命盤問答</h2><button type="button" id="forget">清除對話</button></div>
-<p>用本機規則核對這張盤。支援中文追問，未連接雲端模型或私有書庫。</p>
+<p id="focus"></p>
+<small>瀏覽器內運算，支援中文追問。未連接雲端模型或私人書庫。</small>
 <div class="prompts" id="prompts">
 <button type="button">為什麼這樣取用神？</button>
-<button type="button">格局有哪些反證？</button>
+<button type="button">四法比較</button>
+<button type="button">有哪些反證？</button>
 <button type="button" id="askPeriod">分析所選歲運</button>
 <button type="button">綜合報告</button>
 </div>
@@ -56,9 +68,6 @@
 <small id="qaStatus" role="status"></small>
 <div id="answers"></div>
 </section>
-<section class="timeline"><div class="top"><h2>大運</h2><small>選擇一柱，查看整步大運</small></div>
-<div id="cycles" class="options"></div><div class="top"><h2>流年</h2><small>交運年分段顯示，重按已選年份可取消</small></div>
-<div id="years" class="options"></div></section>
 <section class="evidence"><div class="top"><h2>判斷依據</h2><small id="scope"></small></div>
 <nav aria-label="判斷依據"><button data-tab="relief">病藥取用</button><button data-tab="flow">流通變化</button><button data-tab="transform">干支合化</button></nav>
 <div id="detail"></div></section>

@@ -35,3 +35,21 @@ footer a{color:var(--green)}
 #answers details{border-top:1px solid var(--line);margin-top:1rem;padding-top:.85rem;overflow-wrap:anywhere}
 #answers summary{font-size:1rem;font-weight:600}
 #answers details div{margin-top:.65rem;white-space:pre-wrap;line-height:1.8}
+.schools{margin-top:1rem}
+#schoolSummary{margin:.5rem 0;color:var(--ink)}
+#methods{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.65rem;align-items:start;margin:1rem 0}
+#methods details{padding:1rem;border:1px solid var(--line);background:#f7faf8;border-radius:10px}
+#methods details[open]{background:white;border-color:var(--green)}
+#methods summary{width:100%;font-size:1rem}
+#methods b{font:700 1.2rem "Songti TC",serif}
+#methods small,#answers small{display:block;margin-top:.6rem}
+#methods h3{font-size:1rem;margin:1rem 0 .2rem}
+#methods ul,#answers ul{padding-left:1.15rem;margin:.3rem 0 .65rem}
+#conflicts p{padding:.5rem .8rem;margin:.55rem 0;border-left:3px solid var(--green);background:#ecf5f1;color:var(--ink)}
+#conflicts .clash{border-color:#b04b37;background:#fcf4ed}
+#focus,#answers strong{color:var(--green)}
+#answers details details{border:none;padding:.7rem .9rem;background:#f7faf8;border-radius:8px;margin-top:.65rem}
+#answers details details summary{margin-bottom:.4rem}
+#answers details details b{display:block;margin-top:1rem}
+@media(max-width:960px){#methods{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){#methods{grid-template-columns:1fr}#methods details{padding:.8rem}.intro label{min-width:0}#sample{max-width:100%;font-size:.93rem}}

@@ -56,7 +56,9 @@ const chats = [
   {sample:2,question:"2002年呢？"},
   {sample:2,question:"有哪些反證？"},
   {...base,question:"綜合報告"},
-  {...base,question:"未來9999999999999999999年呢？"}
+  {...base,question:"未來9999999999999999999年呢？"},
+  {sample:32,question:"原局四法比較"},
+  {sample:13,question:"多流派有分歧嗎？"}
 ];
 let history=[];
 for (const [n,input] of chats.entries()){
@@ -71,6 +73,10 @@ for (const [n,input] of chats.entries()){
   assert.ok(turn.answer && turn.tools.length && !turn.citations.length);
   if(n===2) assert.ok(turn.tools.includes("audit") && turn.year===2002);
   if(n===4) assert.equal(turn.years.length,10);
+  if(n>=5) {
+    assert.equal(turn.schools.status,n===5?"divergent":"partial");
+    assert.ok(turn.schools.conflicts.length && turn.sections[0].counter.length);
+  }
   history.push(turn);
 }
 console.log("Browser worker agent and Python agree for",chats.length,"turns");
